@@ -126,3 +126,8 @@ def test_the_preview_says_how_a_value_will_be_stored() -> None:
     assert preview(properties, "3") == "Se guardará como: número"
     assert preview(properties, '"120501"') == "Se guardará como: texto"
     assert preview(properties, '{"a": 1}').startswith("✗")
+
+
+def test_the_pipeline_run_guide_tells_production_by_parts_from_the_laboratory() -> None:
+    guide = GUIDES[("pipeline", "POST", "/runs")]
+    assert "part_size" in guide and "LABORATORIO" in guide and "files" in guide

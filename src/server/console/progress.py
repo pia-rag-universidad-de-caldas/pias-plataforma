@@ -12,11 +12,14 @@ REFRESH = 2.0  # seconds between two reads of the run
 WATCHED: dict[tuple[str, str, str], str] = {
     ("ingesta", "POST", "/runs"): "/ingesta/runs/{id}",
     ("parsing", "POST", "/runs"): "/parsing/runs/{id}",
+    ("parsing", "POST", "/runs/{id}/cancel"): "/parsing/runs/{id}",  # until it ends its current document (056)
     ("chunking", "POST", "/experiments"): "/chunking/experiments/{id}",
     ("chunking", "POST", "/experiments/{id}/resume"): "/chunking/experiments/{id}",
     ("chunking", "POST", "/runs"): "/chunking/runs/{id}",
     ("chunking", "POST", "/runs/{id}/resume"): "/chunking/runs/{id}",
+    ("chunking", "POST", "/runs/{id}/cancel"): "/chunking/runs/{id}",
     ("embeddings", "POST", "/runs"): "/embeddings/runs/{id}",
+    ("embeddings", "POST", "/runs/{id}/cancel"): "/embeddings/runs/{id}",
     ("embeddings", "POST", "/experiments"): "/embeddings/experiments/{id}",
     ("llm", "POST", "/models/pull"): "/llm/models/pulls/{id}",
     ("pipeline", "POST", "/runs"): "/pipeline/runs/{id}",
@@ -126,6 +129,18 @@ def _published(body: JsonValue) -> str:
     return "data: " + ", ".join(f"{_number(raw.get(key))} {label}" for key, label in counts)
 
 
+def _parts(body: JsonObject) -> tuple[str, float | None]:
+    """A pipeline run by parts (feature 056): «parte i/n» and the share of parts done."""
+    found = body.get("parts")
+    parts = [p for p in found if isinstance(p, dict)] if isinstance(found, list) else []
+    if not parts:
+        return "", None
+    done = sum(1 for p in parts if p.get("status") == "done")
+    current = next((p for p in parts if p.get("status") in ("running", "failed", "cancelled")), None)
+    at = _number(current.get("index")) if current else done
+    return f"parte {at}/{len(parts)} ({done} hechas)", done / len(parts)
+
+
 def snapshot(body: JsonValue) -> Snapshot:
     """What to show of a run's state (any of the four kinds)."""
     if not isinstance(body, dict):
@@ -143,7 +158,15 @@ def snapshot(body: JsonValue) -> Snapshot:
     published = _published(body)
     if published:
         note = f"{note} · {published}" if note else published
-    return Snapshot(status, counters, _fraction(progress, body), note, _last_error(body))
+    parts, share = _parts(body)
+    if parts:
+        note = f"{note} · {parts}" if note else parts
+    if body.get("cancel_requested") and status in ("queued", "running"):
+        note = (
+            f"{note} · cancelando: termina el documento actual" if note else "cancelando: termina el documento actual"
+        )
+    fraction = _fraction(progress, body)
+    return Snapshot(status, counters, share if fraction is None else fraction, note, _last_error(body))
 
 
 def bar(fraction: float, width: int) -> str:

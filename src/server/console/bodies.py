@@ -60,11 +60,11 @@ TEMPLATES: dict[tuple[str, str, str], JsonValue] = {
     ("consultas", "POST", "/ask"): {"question": ""},
     ("consultas", "PUT", "/config"): {"k": 5, "min_score": 0.3, "history": 3},
     ("consultas", "PATCH", "/config"): {"min_score": 0.3},
-    ("pipeline", "POST", "/runs"): {
-        "template": "laboratorio",
+    ("pipeline", "POST", "/runs"): {  # production by parts (feature 056); the laboratory: see forms.PIPELINE_RUN_HELP
+        "template": "produccion",
         "name": "prueba",
-        "files": {"pages": {"from": 1, "to": 1}, "per_page": 20, "types": ["pdf"]},
-        "params": {"laboratorio": {"chunking": {"chunker": "hybrid"}, "embeddings": {}}},
+        "files": {"pages": {"from": 1, "to": 1}, "per_page": 100, "types": ["pdf"]},
+        "part_size": 20,
         "simulate": True,
     },
     ("pipeline", "POST", "/runs/{id}/stages/{stage}/decision"): {

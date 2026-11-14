@@ -1,6 +1,6 @@
 """A launched run is followed until it ends or waits for an actor (feature 035)."""
 
-from server.console.bodies import JsonObject
+from server.console.bodies import JsonObject, JsonValue
 from server.console.catalog import Field, Module, Operation
 from server.console.progress import bar, snapshot, watch_path
 
@@ -59,6 +59,19 @@ def test_a_pipeline_waiting_for_an_actor_stops_following() -> None:
     now = snapshot({"status": "waiting", "stage": "conversion", "waiting": {"actor": "lab"}})
     assert now.ended and not now.failed and now.note == "etapa: conversion · espera a lab"
     assert snapshot(None).status == "?"
+
+
+def test_a_pipeline_by_parts_says_its_part_and_fills_by_parts() -> None:
+    parts: list[JsonValue] = [{"index": 1, "status": "done"}, {"index": 2, "status": "running"}, {"index": 3}]
+    now = snapshot({"status": "running", "stage": "chunkear", "parts": parts})
+    assert now.note == "etapa: chunkear · parte 2/3 (1 hechas)" and now.fraction == 1 / 3
+
+
+def test_a_run_asked_to_stop_says_so_and_cancel_is_followed() -> None:
+    now = snapshot({"status": "running", "cancel_requested": True, "progress": {"total": 2, "done": 1}})
+    assert now.note == "cancelando: termina el documento actual" and not now.ended
+    cancel = operation("embeddings", "POST", "/runs/{id}/cancel")
+    assert watch_path(cancel, None, {"id": "v1"}) == "/embeddings/runs/v1"
 
 
 def test_bar() -> None:

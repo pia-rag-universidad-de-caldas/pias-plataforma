@@ -85,7 +85,38 @@ Un PIAA con su JSON y una sección; se puede enviar varias veces y deja lo mismo
 
 {json.dumps(BATCH_EXAMPLE, indent=2, ensure_ascii=False)}"""
 
-GUIDES: dict[tuple[str, str, str], str] = {("data", "POST", "/batch"): BATCH_HELP}
+PIPELINE_RUN_HELP = """\
+QUÉ HACE
+Lanza una corrida del pipeline con una copia de la plantilla. Con simulate solo la revisa y responde el lote que \
+tomaría, sin guardar nada.
+
+PRODUCCIÓN (template: produccion): ingestar → parsear → chunkear → embeber, con las configuraciones activas.
+  files       opcional: solo ese lote (all, pages + per_page, sha256s o from_run, con types/year/month/week/code).
+              Sin files: todo lo que falta.
+  part_size   opcional: el lote (o todo el corpus) avanza de a una parte de ese tamaño por parsear → chunkear → \
+embeber
+              antes de la siguiente: lo primero queda consultable pronto y una interrupción solo repite la parte \
+en curso.
+  scope       new (lo recién parseado) o all (todos los JSON); all no va con files ni con part_size.
+
+LABORATORIO (template: laboratorio): un lote elegido, parseado, y el ciclo de lab (chunking + embeddings + llm).
+  files       obligatorio: el lote, como arriba.
+  params      {"laboratorio": {"chunking": {"chunker": "hybrid", "max_tokens": 126}, "embeddings": {}, \
+"llm": {"model": "qwen2.5:0.5b"}}}
+  part_size no va con el laboratorio.
+
+QUÉ PUEDE FALLAR
+422: files o part_size con una plantilla que no los usa, params de etapas que no existen, un par chunking + \
+embeddings que no cuadra. 404: la plantilla no existe. 503: un módulo no responde.
+
+CANCELAR
+«cancelar» de la corrida no lanza nada más y pide a parsing, chunking o embeddings que corten su corrida al \
+terminar el documento actual; lo hecho queda."""
+
+GUIDES: dict[tuple[str, str, str], str] = {
+    ("data", "POST", "/batch"): BATCH_HELP,
+    ("pipeline", "POST", "/runs"): PIPELINE_RUN_HELP,
+}
 
 
 @dataclass(frozen=True)

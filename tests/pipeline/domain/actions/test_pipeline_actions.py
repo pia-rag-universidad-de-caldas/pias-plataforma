@@ -29,6 +29,7 @@ from pipeline.models import (
     IdPage,
     IngestaPort,
     JobOutcome,
+    JobWatch,
     JsonObject,
     LlmModel,
     LlmPort,
@@ -57,7 +58,7 @@ class Ingesta(IngestaPort):
     def has(self, sha256: str) -> bool:
         return sha256 in ("a", "b")
 
-    def ingest(self) -> JobOutcome:
+    def ingest(self, watch: JobWatch | None = None) -> JobOutcome:
         self.ingestions += 1
         return JobOutcome(f"i{self.ingestions}", self.status, None, (), self.status == "terminada")
 
@@ -66,7 +67,7 @@ class Parsing(ParsingPort):
     def __init__(self) -> None:
         self.parsed: list[list[str]] = []
 
-    def parse(self, sha256s: list[str]) -> JobOutcome:
+    def parse(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         self.parsed.append(sha256s)
         done = sha256s or ["x", "y", "z"]  # none: every RAW still to parse
         return JobOutcome("p1", "done", None, tuple(s for s in done if s != "bad"), True)
@@ -79,7 +80,7 @@ class Chunking(ChunkingPort):
         self.promoted: list[list[str]] = []
         self.status = "finished"
 
-    def experiment(self, body: JsonObject) -> JobOutcome:
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         self.bodies.append(body)
         sha256s = body.get("sha256s")
         done = tuple(str(s) for s in sha256s) if isinstance(sha256s, list) else ()
@@ -90,7 +91,7 @@ class Chunking(ChunkingPort):
     def apply(self, experiment: str) -> None:
         self.applied.append(experiment)
 
-    def promote(self, sha256s: list[str]) -> JobOutcome:
+    def promote(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         self.promoted.append(sha256s)
         return JobOutcome("pr1", "finished", None, tuple(sha256s), True)
 
@@ -104,11 +105,11 @@ class Embeddings(EmbeddingsPort):
     def models(self) -> list[EmbeddingModel]:
         return [MODEL]
 
-    def embed(self, sha256s: list[str]) -> JobOutcome:
+    def embed(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         self.embedded.append(sha256s)
         return JobOutcome("v1", "finished", None, tuple(sha256s), True)
 
-    def experiment(self, body: JsonObject) -> JobOutcome:
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         self.bodies.append(body)
         return JobOutcome("e1", "finished", None, (), True)
 

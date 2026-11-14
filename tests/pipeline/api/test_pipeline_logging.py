@@ -18,6 +18,7 @@ from pipeline.models import (
     IdPage,
     IngestaPort,
     JobOutcome,
+    JobWatch,
     JsonObject,
     LlmModel,
     LlmPort,
@@ -77,23 +78,23 @@ class Ingesta(IngestaPort):
     def has(self, sha256: str) -> bool:
         return True
 
-    def ingest(self) -> JobOutcome:
+    def ingest(self, watch: JobWatch | None = None) -> JobOutcome:
         return JobOutcome("i1", "terminada", succeeded=True)
 
 
 class Parsing(ParsingPort):
-    def parse(self, sha256s: list[str]) -> JobOutcome:
+    def parse(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         return JobOutcome("p1", "done", None, tuple(sha256s), True)
 
 
 class Chunking(ChunkingPort):
-    def experiment(self, body: JsonObject) -> JobOutcome:
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         return JobOutcome("exp1", "finished", succeeded=True)
 
     def apply(self, experiment: str) -> None:
         pass
 
-    def promote(self, sha256s: list[str]) -> JobOutcome:
+    def promote(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         return JobOutcome("pr1", "finished", None, tuple(sha256s), True)
 
 
@@ -101,10 +102,10 @@ class Embeddings(EmbeddingsPort):
     def models(self) -> list[EmbeddingModel]:
         return [EmbeddingModel("m", 128, 512, True)]
 
-    def embed(self, sha256s: list[str]) -> JobOutcome:
+    def embed(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         return JobOutcome("v1", "finished", None, tuple(sha256s), True)
 
-    def experiment(self, body: JsonObject) -> JobOutcome:
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         return JobOutcome("e1", "finished", succeeded=True)
 
     def apply(self, experiment: str) -> None:

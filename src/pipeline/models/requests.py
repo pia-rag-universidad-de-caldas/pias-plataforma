@@ -41,6 +41,7 @@ class RunRequest:
     name: str
     files: Selection | None  # for the selections of ingesta (and of JSON, when their stage doesn't say)
     params: dict[str, JsonObject] = field(default_factory=dict)  # stage id → params over the template's
+    part_size: int | None = None  # feature 056: production a part at a time
 
 
 class DecisionKind(StrEnum):

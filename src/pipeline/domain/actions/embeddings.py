@@ -34,7 +34,7 @@ class EmbeddingsEmbed(Action):
         batch = ids(context, CHUNKED)
         if not batch:
             return ActionOutput({EMBEDDED: []}, {"embedded": 0})
-        outcome = ended_well("the embeddings run", context.modules.embeddings.embed(batch))
+        outcome = ended_well("the embeddings run", context.modules.embeddings.embed(batch, context.watch))
         embedded = list(outcome.sha256s) if outcome.sha256s else batch
         return ActionOutput({EMBEDDED: json_list(embedded)}, {"run": outcome.id, "embedded": len(embedded)})
 
@@ -65,7 +65,7 @@ class EmbeddingsExperiment(Action):
             "chunking_experiment": experiment,
             **fitted.embeddings,
         }
-        outcome = ended_well("the embeddings experiment", context.modules.embeddings.experiment(body))
+        outcome = ended_well("the embeddings experiment", context.modules.embeddings.experiment(body, context.watch))
         result: JsonObject = {
             "experiment": outcome.id,
             "chunking_experiment": experiment,

@@ -61,12 +61,15 @@ from .results import (
     InboxItem,
     Iteration,
     IterationStatus,
+    Part,
+    PartStatus,
     PipelineRun,
     RunStatus,
     StageRecord,
     Waiting,
 )
 from .stored import EventProperties, IterationProperties, RunProperties, TemplateProperties
+from .watch import JobWatch
 
 __all__ = [
     "APPROVED",
@@ -111,6 +114,7 @@ __all__ = [
     "IterationProperties",
     "IterationStatus",
     "JobOutcome",
+    "JobWatch",
     "JsonObject",
     "JsonValue",
     "LlmModel",
@@ -120,6 +124,8 @@ __all__ = [
     "Notifier",
     "PageRange",
     "ParsingPort",
+    "Part",
+    "PartStatus",
     "PipelineError",
     "PipelineRun",
     "RejectedError",

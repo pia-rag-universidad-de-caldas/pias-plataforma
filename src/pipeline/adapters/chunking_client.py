@@ -6,6 +6,7 @@ POST {chunking}/experiments/{id}/apply                  → its configuration be
 POST {chunking}/runs {sha256s}                          → 202 {id}: chunks with the active configuration (045)
 GET  {chunking}/runs/{id}                               → its status and the sha256s chunked (`chunked`, the skipped
                                                           ones too); `partial` (some document failed) ends well
+POST {chunking}/runs/{id}/cancel                        → it stops after its current document (feature 056)
 """
 
 import time
@@ -14,7 +15,7 @@ from collections.abc import Callable
 import httpx
 
 from pipeline.config import CHUNKING_EXPERIMENTS, CHUNKING_RUNS, EXPERIMENT_TIMEOUT, SUCCEEDED
-from pipeline.models import ChunkingPort, JobOutcome, JsonObject, NotFoundError, json_list
+from pipeline.models import ChunkingPort, JobOutcome, JobWatch, JsonObject, NotFoundError, json_list
 
 from .http import segment
 from .http.jobs import JobClient
@@ -34,14 +35,12 @@ class ChunkingClient(JobClient, ChunkingPort):
     ) -> None:
         super().__init__(client, path, "chunking", sleep, clock, timeout)
 
-    def experiment(self, body: JsonObject) -> JobOutcome:
-        return self._job(CHUNKING_EXPERIMENTS, body)
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
+        return self._job(CHUNKING_EXPERIMENTS, body, watch)
 
     def apply(self, experiment: str) -> None:
         if self._request("POST", f"{CHUNKING_EXPERIMENTS}/{segment(experiment)}/apply") is None:
             raise NotFoundError(f"chunking has no experiment {experiment}")
 
-    def promote(self, sha256s: list[str]) -> JobOutcome:
-        deadline = self._clock() + self._timeout
-        id = self._start(CHUNKING_RUNS, {"sha256s": json_list(sha256s), "simulate": False}, deadline)
-        return self._wait(CHUNKING_RUNS, id, deadline)
+    def promote(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
+        return self._job(CHUNKING_RUNS, {"sha256s": json_list(sha256s), "simulate": False}, watch, stoppable=True)

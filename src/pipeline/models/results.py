@@ -59,6 +59,29 @@ class Iteration:
         return value if isinstance(value, dict) and value else None
 
 
+class PartStatus(StrEnum):
+    """Of a part of a production run (feature 056)."""
+
+    PENDING = "pending"  # not reached yet
+    RUNNING = "running"  # its stages are running
+    DONE = "done"  # it went through every stage of the parts block
+    FAILED = "failed"  # the run failed in it: resume repeats the stage it stopped at
+    CANCELLED = "cancelled"  # the run was cancelled in it
+
+
+@dataclass(frozen=True)
+class Part:
+    """A part of a production run's batch (feature 056): its sha256s go through every stage of the parts block
+    (parse → chunk → embed) before the next part starts. `artifacts` are what those stages gave for it."""
+
+    index: int  # from 1
+    sha256s: tuple[str, ...]
+    status: PartStatus = PartStatus.PENDING
+    started: str | None = None
+    finished: str | None = None
+    artifacts: JsonObject = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class StageRecord:
     stage: str
@@ -68,6 +91,7 @@ class StageRecord:
     iteration: int | None = None
     result: JsonValue = None
     error: str | None = None
+    part: int | None = None  # the part it was done for (feature 056)
 
 
 @dataclass(frozen=True)
@@ -109,6 +133,13 @@ class PipelineRun:
     started: str | None = None  # when the stage at the cursor started
     finished: str | None = None
     error: str | None = None
+    part_size: int | None = None  # feature 056: the batch goes a part of this size at a time through the parts block
+    parts: tuple[Part, ...] = ()  # once the batch is frozen
+
+    @property
+    def part(self) -> Part | None:
+        """The part going through the parts block now (running, or failed and to be resumed)."""
+        return next((p for p in self.parts if p.status in (PartStatus.RUNNING, PartStatus.FAILED)), None)
 
 
 @dataclass(frozen=True)

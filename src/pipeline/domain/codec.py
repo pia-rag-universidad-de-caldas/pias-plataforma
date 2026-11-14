@@ -7,7 +7,16 @@ from collections.abc import Sequence
 from pipeline.models.concepts import JsonObject, JsonValue, Stage
 from pipeline.models.ports import InvalidRequest, InvalidTemplate, as_object
 from pipeline.models.requests import PageRange, Selection
-from pipeline.models.results import Cursor, Event, Iteration, IterationStatus, StageRecord, Waiting
+from pipeline.models.results import (
+    Cursor,
+    Event,
+    Iteration,
+    IterationStatus,
+    Part,
+    PartStatus,
+    StageRecord,
+    Waiting,
+)
 
 _STAGE_KEYS = frozenset({"id", "action", "params", "actor", "stages", "max_iterations", "needs", "gives"})
 _SELECTION_KEYS = frozenset(
@@ -229,6 +238,7 @@ def record_to_json(record: StageRecord) -> JsonObject:
         "iteration": record.iteration,
         "result": record.result,
         "error": record.error,
+        "part": record.part,
     }
 
 
@@ -242,6 +252,30 @@ def record_from_json(value: JsonValue) -> StageRecord:
         iteration=_optional_integer(raw.get("iteration"), "record.iteration"),
         result=raw.get("result"),
         error=_optional_text(raw.get("error"), "record.error"),
+        part=_optional_integer(raw.get("part"), "record.part"),
+    )
+
+
+def part_to_json(part: Part) -> JsonObject:
+    return {
+        "index": part.index,
+        "sha256s": list(part.sha256s),
+        "status": part.status.value,
+        "started": part.started,
+        "finished": part.finished,
+        "artifacts": part.artifacts,
+    }
+
+
+def part_from_json(value: JsonValue) -> Part:
+    raw = as_object(value, "part")
+    return Part(
+        index=_integer(raw.get("index"), "part.index"),
+        sha256s=_texts(raw.get("sha256s"), "part.sha256s"),
+        status=PartStatus(_text(raw.get("status"), "part.status")),
+        started=_optional_text(raw.get("started"), "part.started"),
+        finished=_optional_text(raw.get("finished"), "part.finished"),
+        artifacts=as_object(raw.get("artifacts"), "part.artifacts"),
     )
 
 

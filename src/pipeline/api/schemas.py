@@ -2,9 +2,9 @@
 (stages, files, params, artifacts) are JSON, checked by the domain with messages that say where."""
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 
 from common.api import Error
 from pipeline.config import TEMPLATE
@@ -74,8 +74,10 @@ class MoveBody:
 
 @dataclass(frozen=True)
 class NewRun:
-    """`files` (laboratorio): {all, types...} | {pages: {from, to}, per_page, types...} | {sha256s} | {from_run}.
-    `scope` (produccion): new (the just parsed) or all (every parsed document). `params`: stage id → params over the
+    """`files` (laboratorio, and produccion: then only that batch, feature 056): {all, types...} | {pages: {from,
+    to}, per_page, types...} | {sha256s} | {from_run}. `scope` (produccion): new (the just parsed) or all (every
+    parsed document; not with files nor part_size). `part_size` (produccion): the batch (or every chunkable file)
+    goes a part of this size at a time through parse → chunk → embed. `params`: stage id → params over the
     template's (a cycle's go to every iteration: {"chunking": {chunker, max_tokens, merge_peers}, "embeddings":
     {model}, "llm": {model, temperature, num_ctx, max_tokens, system}}; `llm` is optional, its model admitted by llm
     and downloaded)."""
@@ -87,6 +89,7 @@ class NewRun:
     files: JsonObject | None = None
     params: dict[str, JsonObject] = field(default_factory=dict)
     scope: Literal["new", "all"] | None = None
+    part_size: Annotated[int | None, Field(ge=1)] = None
     simulate: bool = False
 
 
@@ -186,6 +189,8 @@ class RunView:
     iterations: list[JsonValue]
     records: list[JsonValue]
     events: list[JsonValue]
+    part_size: int | None = None  # feature 056
+    parts: list[JsonValue] = field(default_factory=list)  # {index, sha256s, status, started, finished, artifacts}
 
 
 @dataclass(frozen=True)

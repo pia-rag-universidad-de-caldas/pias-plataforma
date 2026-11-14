@@ -14,6 +14,7 @@ import logging
 import queue
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 
 from common.clock import now
 from common.logs import brief
@@ -25,6 +26,7 @@ from pipeline.models import (
     EventRequest,
     InboxItem,
     IterationStatus,
+    JobWatch,
     JsonObject,
     Modules,
     NotFoundError,
@@ -79,6 +81,7 @@ class Executor:
         self._answer_route = answer_route
         self._lock = threading.RLock()
         self._active: set[str] = set()  # runs in a queue or in a worker
+        self._watches: dict[str, JobWatch] = {}  # run → the task running for it (feature 056: cancel stops its job)
         self._queues: dict[str, queue.Queue[str]] = {name: queue.Queue() for name in QUEUES}
         self._workers: list[threading.Thread] = []
 
@@ -187,7 +190,9 @@ class Executor:
             if run is None or step is None or step.kind != StageKind.TASK:
                 self._active.discard(id)
                 return
-            context = Engine.context(run, self.modules, self._store)
+            watch = JobWatch()
+            self._watches[id] = watch
+            context = replace(Engine.context(run, self.modules, self._store), watch=watch)
         try:
             output, error = step.action.run(context), None
         except PipelineError as e:
@@ -196,13 +201,10 @@ class Executor:
             output, error = None, f"{type(e).__name__}: {e}"
             LOG.exception("run %s: its stage broke", id)
         with self._lock:
+            if self._watches.get(id) is watch:
+                del self._watches[id]
             fresh = self._store.run(id)
-            if (
-                fresh is None
-                or fresh.status != RunStatus.RUNNING
-                or fresh.cursor != run.cursor
-                or len(fresh.iterations) != len(run.iterations)
-            ):
+            if fresh is None or fresh.status != RunStatus.RUNNING or Engine.position(fresh) != Engine.position(run):
                 self._active.discard(id)  # cancelled (or changed) while the task ran: what it did is dropped
                 return
             if output is None:
@@ -237,12 +239,17 @@ class Executor:
         return self._after(run)
 
     def cancel(self, id: str) -> PipelineRun:
+        """Nothing more is launched for the run, and the job its running task waits for is asked to stop after its
+        current document (feature 056); the worker drops what the task gives."""
         with self._lock:
             run = Engine.cancel(self._load(id), now())
             self._active.discard(id)
             self._store.save_run(run)
+            watch = self._watches.pop(id, None)
             LOG.info("run %s cancelled", id)
-            return run
+        if watch is not None:
+            watch.cancel()  # outside the lock: it asks another module
+        return run
 
     def resume(self, id: str) -> PipelineRun:
         with self._lock:

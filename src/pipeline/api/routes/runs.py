@@ -47,10 +47,13 @@ def start_run(store: Store, runner: Runner, new: NewRun, response: Response) -> 
     """Creates the run with a copy of the template and starts it in the background (202). `scope` (produccion: new or
     all) goes to the stages that read it. A laboratory cycle's pair is checked against the embeddings model first,
     and its llm (if any) against llm's models (admitted and downloaded). With `simulate`, only checks it and answers
-    the batch its first stage would select, if it is ingesta.chunkable (200, nothing stored)."""
+    the batch its first stage would select, if it is ingesta.chunkable, or the batch a production run by batch or by
+    parts would freeze (200, nothing stored). `files` or `part_size` a template doesn't read is a 422 (feature 056).
+    With `part_size` the batch goes a part at a time through parse → chunk → embed (`parts` in the run)."""
     files = None if new.files is None else selection_from_json(new.files)
     template = find(store, new.template)
-    request = RunRequest(new.template, new.name, files, scoped(template.stages, dict(new.params), new.scope))
+    params = scoped(template.stages, dict(new.params), new.scope)
+    request = RunRequest(new.template, new.name, files, params, new.part_size)
     run = Engine.new(uuid4().hex[:12], request, template, now())
     if new.simulate:
         runner.check(run)
@@ -60,8 +63,14 @@ def start_run(store: Store, runner: Runner, new: NewRun, response: Response) -> 
         batch: list[str] = []
         if step is not None and step.kind == StageKind.TASK and step.action.name == SELECT:
             context = Engine.context(started, runner.modules, store)
-            selected = step.action.run(context).artifacts.get(FILE_BATCH)
-            batch = [str(s) for s in selected] if isinstance(selected, list) else []
+        elif Engine.batched(run):  # production by batch or by parts (feature 056): the batch it would freeze
+            context = Engine.freeze_context(started, runner.modules, store)
+            step = Engine.freeze_step()
+        else:
+            return RunStarted("simulated", None, batch)
+        assert step is not None
+        selected = step.action.run(context).artifacts.get(FILE_BATCH)
+        batch = [str(s) for s in selected] if isinstance(selected, list) else []
         return RunStarted("simulated", None, batch)
     run = runner.launch(run)
     return RunStarted(runner.status(run).value, run_view(run, runner.status(run)), [])
@@ -122,5 +131,7 @@ def resume(runner: Runner, id: str) -> RunView:
 
 @router.post("/{id}/cancel", responses=_NOT_FOUND | error(409, "the run already ended") | _DOWN)
 def cancel(runner: Runner, id: str) -> RunView:
+    """Cancels the run: nothing more is launched, and the job running for it in parsing, chunking or embeddings is
+    asked to stop after its current document (feature 056); what it did stays."""
     run = runner.cancel(id)
     return run_view(run, runner.status(run))

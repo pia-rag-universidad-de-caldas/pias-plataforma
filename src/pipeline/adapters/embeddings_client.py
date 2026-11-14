@@ -4,6 +4,7 @@ constants of pipeline.config).
 GET  {embeddings}/models                                        → [{name, default_tokens, max_tokens, default}]
 POST {embeddings}/runs {sha256s}                                → 202 {id}: the official chunks, active configuration
 GET  {embeddings}/runs/{id}                                     → its status and the sha256s it embedded (`embedded`)
+POST {embeddings}/runs/{id}/cancel                              → it stops after its current document (feature 056)
 POST {embeddings}/experiments {name, description, chunking_experiment, model, max_tokens} → 202 {id}
 GET  {embeddings}/experiments/{id}                              → its status
 POST {embeddings}/experiments/{id}/apply                        → its configuration becomes the active one
@@ -19,6 +20,7 @@ from pipeline.models import (
     EmbeddingModel,
     EmbeddingsPort,
     JobOutcome,
+    JobWatch,
     JsonObject,
     NotFoundError,
     UnavailableError,
@@ -63,11 +65,11 @@ class EmbeddingsClient(JobClient, EmbeddingsPort):
             raise UnavailableError(f"embeddings answered its models without a list: {str(found)[:300]}")
         return [_model(m) for m in items]
 
-    def embed(self, sha256s: list[str]) -> JobOutcome:
-        return self._job(EMBEDDINGS_RUNS, {"sha256s": json_list(sha256s)})
+    def embed(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
+        return self._job(EMBEDDINGS_RUNS, {"sha256s": json_list(sha256s)}, watch, stoppable=True)
 
-    def experiment(self, body: JsonObject) -> JobOutcome:
-        return self._job(EMBEDDINGS_EXPERIMENTS, body)
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
+        return self._job(EMBEDDINGS_EXPERIMENTS, body, watch)
 
     def apply(self, experiment: str) -> None:
         if self._request("POST", f"{EMBEDDINGS_EXPERIMENTS}/{segment(experiment)}/apply") is None:

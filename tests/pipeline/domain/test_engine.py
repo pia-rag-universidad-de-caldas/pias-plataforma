@@ -36,7 +36,8 @@ NOW = "2026-10-24T10:00:00-05:00"
 
 
 def _run(template: Template = LABORATORY, params: dict[str, JsonObject] | None = None) -> PipelineRun:
-    request = RunRequest(template.id, "test", Selection(all=True), params or {})
+    files = None if template is PRODUCTION else Selection(all=True)  # production without files: everything missing
+    request = RunRequest(template.id, "test", files, params or {})
     return Engine.start(Engine.new("r1", request, template, NOW), NOW)
 
 

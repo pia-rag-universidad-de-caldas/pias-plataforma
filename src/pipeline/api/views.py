@@ -5,6 +5,7 @@ from pipeline.domain.codec import (
     cursor_to_json,
     event_to_json,
     iteration_to_json,
+    part_to_json,
     record_to_json,
     selection_to_json,
     stage_to_json,
@@ -76,4 +77,6 @@ def run_view(run: PipelineRun, status: RunStatus) -> RunView:
         iterations=[iteration_to_json(i) for i in run.iterations],
         records=[record_to_json(r) for r in run.records],
         events=[event_to_json(e) for e in run.events],
+        part_size=run.part_size,
+        parts=[part_to_json(p) for p in run.parts],
     )

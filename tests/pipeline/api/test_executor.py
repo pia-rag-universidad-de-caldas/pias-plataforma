@@ -5,10 +5,13 @@ import threading
 import time
 
 import pytest
+from fastapi import Response
 
 from common.clock import now
 from pipeline.api.actor_registry import ActorRegistry
 from pipeline.api.executor import Executor
+from pipeline.api.routes.runs import start_run
+from pipeline.api.schemas import NewRun
 from pipeline.domain import LABORATORY, PRODUCTION, Engine, scoped
 from pipeline.models import (
     Actor,
@@ -23,6 +26,7 @@ from pipeline.models import (
     IngestaPort,
     InvalidRequest,
     JobOutcome,
+    JobWatch,
     JsonObject,
     LlmModel,
     LlmPort,
@@ -81,7 +85,7 @@ class FakeIngesta(IngestaPort):
     def has(self, sha256: str) -> bool:
         return sha256 in self.files
 
-    def ingest(self) -> JobOutcome:
+    def ingest(self, watch: JobWatch | None = None) -> JobOutcome:
         self.ingestions += 1
         return JobOutcome(f"i{self.ingestions}", "terminada", succeeded=True)
 
@@ -91,7 +95,7 @@ class FakeParsing(ParsingPort):
         self.parsed = {"sha0", "sha1"}
         self.asked: list[list[str]] = []
 
-    def parse(self, sha256s: list[str]) -> JobOutcome:
+    def parse(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         self.asked.append(sha256s)
         done = sha256s or ["new1", "new2"]  # none: every RAW still to parse, as parsing decides
         self.parsed |= set(done)
@@ -106,7 +110,7 @@ class FakeChunking(ChunkingPort):
         self.gate = threading.Event()
         self.gate.set()
 
-    def experiment(self, body: JsonObject) -> JobOutcome:
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         self.gate.wait(5)
         self.bodies.append(body)
         return JobOutcome(f"c{len(self.bodies)}", "finished", succeeded=True)
@@ -114,7 +118,7 @@ class FakeChunking(ChunkingPort):
     def apply(self, experiment: str) -> None:
         self.applied.append(experiment)
 
-    def promote(self, sha256s: list[str]) -> JobOutcome:
+    def promote(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         self.promoted.append(sha256s)
         return JobOutcome("pr1", "finished", None, tuple(sha256s), True)
 
@@ -128,11 +132,11 @@ class FakeEmbeddings(EmbeddingsPort):
     def models(self) -> list[EmbeddingModel]:
         return [EmbeddingModel("m", 128, 512, True)]
 
-    def embed(self, sha256s: list[str]) -> JobOutcome:
+    def embed(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         self.embedded.append(sha256s)
         return JobOutcome("v1", "finished", None, tuple(sha256s), True)
 
-    def experiment(self, body: JsonObject) -> JobOutcome:
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         self.bodies.append(body)
         return JobOutcome(f"e{len(self.bodies)}", "finished", succeeded=True)
 
@@ -313,3 +317,65 @@ def test_the_trio_retries_only_the_llm_and_applies_it(setup: Setup) -> None:
     assert run.status == RunStatus.DONE
     assert (setup.chunking.applied, setup.embeddings.applied) == (["c1"], ["e1"])
     assert setup.llm.applied == [{"model": "qwen", "temperature": 0.8}]
+
+
+def _production(setup: Setup, files: Selection | None, part_size: int | None = None) -> PipelineRun:
+    request = RunRequest("produccion", "", files, {}, part_size)
+    return setup.executor.launch(Engine.new("r3", request, PRODUCTION, now()))
+
+
+def test_production_with_files_processes_only_the_batch(setup: Setup) -> None:
+    run = setup.settle(_production(setup, Selection(sha256s=("sha2", "sha3"))).id)
+    assert run.status == RunStatus.DONE and setup.ingesta.ingestions == 1
+    assert setup.parsing.asked == [["sha2", "sha3"]]  # never [] (everything missing)
+    assert setup.chunking.promoted == [["sha2", "sha3"]] and setup.embeddings.embedded == [["sha2", "sha3"]]
+
+
+@pytest.mark.integration
+def test_production_by_parts_goes_part_after_part_through_every_stage(setup: Setup) -> None:
+    run = setup.settle(_production(setup, None, part_size=3).id)  # without files: every chunkable file
+    assert run.status == RunStatus.DONE and [len(p.sha256s) for p in run.parts] == [3, 3, 1]
+    assert setup.parsing.asked == [["sha0", "sha1", "sha2"], ["sha3", "sha4", "sha5"], ["sha6"]]
+    assert setup.chunking.promoted == setup.parsing.asked and setup.embeddings.embedded == setup.parsing.asked
+    stages = [(r.stage, r.part) for r in run.records]
+    assert stages[:5] == [("ingestar", None), ("partes", None), ("parsear", 1), ("chunkear", 1), ("embeber", 1)]
+
+
+class StoppableParsing(FakeParsing):
+    """A parsing run that only ends when it is asked to stop (feature 056)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.running = threading.Event()
+        self.stopped = threading.Event()
+
+    def parse(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
+        self.asked.append(sha256s)
+        assert watch is not None
+        watch.started(self.stopped.set)
+        self.running.set()
+        self.stopped.wait(5)
+        watch.ended()
+        return JobOutcome("p1", "cancelled", None, tuple(sha256s[:1]), False)
+
+
+def test_cancel_stops_the_running_job_and_launches_nothing_more(setup: Setup) -> None:
+    parsing = StoppableParsing()
+    modules = Modules(setup.ingesta, parsing, setup.chunking, setup.embeddings, FakeData(), setup.llm)
+    executor = Executor(setup.store, modules, setup.notifier, ActorRegistry(), lambda r: "")
+    request = RunRequest("produccion", "", None, {}, 2)
+    executor.launch(Engine.new("r4", request, PRODUCTION, now()))
+    assert parsing.running.wait(5)
+    run = executor.cancel("r4")
+    assert parsing.stopped.is_set() and run.status == RunStatus.CANCELLED
+    time.sleep(0.05)
+    run = setup.store.saved_runs["r4"]
+    assert run.status == RunStatus.CANCELLED and run.parts[0].status.value == "cancelled"
+    assert parsing.asked == [["sha0", "sha1"]] and setup.chunking.promoted == []
+
+
+def test_simulating_production_by_parts_answers_the_batch_it_would_freeze(setup: Setup) -> None:
+    new = NewRun(template="produccion", files={"sha256s": ["sha2", "sha3"]}, part_size=1, simulate=True)
+    started = start_run(setup.store, setup.executor, new, Response())
+    assert (started.status, started.batch) == ("simulated", ["sha2", "sha3"])
+    assert setup.store.saved_runs == {} and setup.parsing.asked == []

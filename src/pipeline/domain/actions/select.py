@@ -40,6 +40,25 @@ def _from_run(context: ActionContext, run_id: str) -> list[str]:
     return [str(s) for s in batch]
 
 
+def selected(context: ActionContext, selection: Selection) -> list[str]:
+    """The sha256s of ingesta's chunkable files `selection` takes, frozen now (possibly none)."""
+    ingesta = context.modules.ingesta
+    if selection.from_run:
+        return _from_run(context, selection.from_run)
+    if selection.sha256s:
+        batch = unique(list(selection.sha256s))
+        missing = [s for s in batch if not ingesta.has(s)]
+        if missing:
+            raise ActionError(f"no chunkable file has these sha256s: {missing}")
+        return batch
+
+    def fetch(page: int, per_page: int) -> tuple[tuple[str, ...], int, str | None]:
+        found = ingesta.page(selection, page, per_page)
+        return found.sha256s, found.pages, found.reorganized
+
+    return collect(selection, fetch)
+
+
 class IngestaChunkable(Action):
     name = "ingesta.chunkable"
     kind = StageKind.TASK
@@ -54,21 +73,7 @@ class IngestaChunkable(Action):
         selection = _selection(context)
         if selection is None:
             raise ActionError("no files to select: the run has no `files` and the stage no `files` param")
-        ingesta = context.modules.ingesta
-        if selection.from_run:
-            batch = _from_run(context, selection.from_run)
-        elif selection.sha256s:
-            batch = unique(list(selection.sha256s))
-            missing = [s for s in batch if not ingesta.has(s)]
-            if missing:
-                raise ActionError(f"no chunkable file has these sha256s: {missing}")
-        else:
-
-            def fetch(page: int, per_page: int) -> tuple[tuple[str, ...], int, str | None]:
-                found = ingesta.page(selection, page, per_page)
-                return found.sha256s, found.pages, found.reorganized
-
-            batch = collect(selection, fetch)
+        batch = selected(context, selection)
         if not batch:
             raise ActionError("the selection has no files")
         return ActionOutput({FILE_BATCH: json_list(batch)}, {"files": len(batch)})
@@ -85,5 +90,5 @@ class IngestaRun(Action):
     )
 
     def run(self, context: ActionContext) -> ActionOutput:
-        outcome = ended_well("the ingestion", context.modules.ingesta.ingest())
+        outcome = ended_well("the ingestion", context.modules.ingesta.ingest(context.watch))
         return ActionOutput({RAW_FILES: outcome.id}, {"ingestion": outcome.id})

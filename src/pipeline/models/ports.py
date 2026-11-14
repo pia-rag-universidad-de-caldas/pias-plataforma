@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from .concepts import Actor, JsonObject, JsonValue, Stage, StageKind, Template
 from .requests import Selection
 from .results import PipelineRun, RunStatus
+from .watch import JobWatch
 
 
 class PipelineError(Exception):
@@ -97,20 +98,21 @@ class IngestaPort(ABC):
         """Whether a chunkable file has that content."""
 
     @abstractmethod
-    def ingest(self) -> JobOutcome:
+    def ingest(self, watch: JobWatch | None = None) -> JobOutcome:
         """Runs an ingestion (organizes and puts the current files in data as RAW) and waits until it ends."""
 
 
 class ParsingPort(ABC):
     @abstractmethod
-    def parse(self, sha256s: list[str]) -> JobOutcome:
+    def parse(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         """Parses them (waiting its turn while parsing is busy) and waits until it ends; with none, every current RAW
-        still to parse (parsing decides which, from data)."""
+        still to parse (parsing decides which, from data). `watch` (feature 056) can stop it after its current
+        document."""
 
 
 class ChunkingPort(ABC):
     @abstractmethod
-    def experiment(self, body: JsonObject) -> JobOutcome:
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         """Starts the experiment (waiting its turn while chunking is busy) and waits until it ends."""
 
     @abstractmethod
@@ -118,7 +120,7 @@ class ChunkingPort(ABC):
         """Its configuration becomes the active one."""
 
     @abstractmethod
-    def promote(self, sha256s: list[str]) -> JobOutcome:
+    def promote(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         """Chunks them with the active configuration into the official graph, and waits until it ends."""
 
 
@@ -127,11 +129,11 @@ class EmbeddingsPort(ABC):
     def models(self) -> list[EmbeddingModel]: ...
 
     @abstractmethod
-    def embed(self, sha256s: list[str]) -> JobOutcome:
+    def embed(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         """Embeds the official chunks of those documents with the active configuration, and waits until it ends."""
 
     @abstractmethod
-    def experiment(self, body: JsonObject) -> JobOutcome:
+    def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         """Embeds a chunking experiment's chunks with a model, apart from the official, and waits until it ends."""
 
     @abstractmethod
@@ -220,6 +222,8 @@ class ActionContext:
     modules: Modules
     store: RunStore
     iteration: int | None = None
+    part: int | None = None  # the part of the batch it works on (feature 056)
+    watch: JobWatch = field(default_factory=JobWatch)  # cancelling the run stops the job it waits for
 
 
 @dataclass(frozen=True)

@@ -5,8 +5,13 @@
 
 Every module answers its own words for the status (ingesta, `estado`: en_curso/terminada/fallida; the others,
 `status`: queued/running/finished...): the subclass says which field and which values.
+
+With a JobWatch (feature 056), a cancelled run starts nothing (not even after a 409), and a job that has a cancel
+route (POST {module}{route}/{id}/cancel: parsing, chunking and embeddings runs) is asked to stop after its current
+document; the client keeps waiting until it ends.
 """
 
+import logging
 import time
 from collections.abc import Callable, Collection, Mapping
 
@@ -14,9 +19,20 @@ import httpx
 
 from common.http import CONFLICT, BaseHttpClient, Json, segment
 from pipeline.config import ALIVE, BUSY_RETRY, EXPERIMENT_TIMEOUT, POLL_INTERVAL, SUCCEEDED
-from pipeline.models import JobOutcome, JsonObject, NotFoundError, UnavailableError
+from pipeline.models import (
+    ActionError,
+    JobOutcome,
+    JobWatch,
+    JsonObject,
+    NotFoundError,
+    PipelineError,
+    UnavailableError,
+)
 
 from .policy import errors
+
+LOG = logging.getLogger(__name__)
+CANCELLED = "the run was cancelled: nothing more is launched"
 
 
 def texts(view: Mapping[str, Json], keys: tuple[str, ...]) -> tuple[str, ...]:
@@ -49,8 +65,10 @@ class JobClient(BaseHttpClient):
         self._clock = clock
         self._timeout = timeout
 
-    def _start(self, route: str, body: JsonObject, deadline: float) -> str:
+    def _start(self, route: str, body: JsonObject, deadline: float, watch: JobWatch | None = None) -> str:
         while True:
+            if watch is not None and watch.cancelled:
+                raise ActionError(CANCELLED)
             response = self._send("POST", route, body=body)
             if response.status_code != CONFLICT:
                 break
@@ -84,7 +102,26 @@ class JobClient(BaseHttpClient):
                 raise UnavailableError(f"{id} of {self._service} is still running after {self._timeout:.0f}s")
             self._sleep(POLL_INTERVAL)
 
-    def _job(self, route: str, body: JsonObject) -> JobOutcome:
-        """Starts it and waits until it ends."""
+    def _stop(self, route: str, id: str) -> None:
+        """Asks the module to stop job `id` after its current document; a failure is only logged (the job then ends
+        on its own, and its result is dropped)."""
+        try:
+            response = self._send("POST", f"{route}/{segment(id)}/cancel")
+        except PipelineError as e:
+            LOG.warning("%s %s couldn't be asked to stop: %s", self._service, id, e)
+            return
+        if not response.is_success and response.status_code != CONFLICT:  # 409: it had already ended
+            LOG.warning("%s %s couldn't be asked to stop: %s", self._service, id, response.status_code)
+
+    def _job(self, route: str, body: JsonObject, watch: JobWatch | None = None, stoppable: bool = False) -> JobOutcome:
+        """Starts it and waits until it ends; `stoppable`: the module has a cancel route for it."""
         deadline = self._clock() + self._timeout
-        return self._wait(route, self._start(route, body, deadline), deadline)
+        id = self._start(route, body, deadline, watch)
+        if watch is None:
+            return self._wait(route, id, deadline)
+        if stoppable:
+            watch.started(lambda: self._stop(route, id))
+        try:
+            return self._wait(route, id, deadline)
+        finally:
+            watch.ended()

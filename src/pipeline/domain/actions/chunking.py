@@ -63,7 +63,7 @@ class ChunkingExperiment(Action):
             "sha256s": json_list(batch),
             "chunking": fitted.chunking,
         }
-        outcome = ended_well("the chunking experiment", context.modules.chunking.experiment(body))
+        outcome = ended_well("the chunking experiment", context.modules.chunking.experiment(body, context.watch))
         result: JsonObject = {"experiment": outcome.id, "chunking": fitted.chunking, "chunked": len(outcome.sha256s)}
         return ActionOutput({CHUNKING_EXPERIMENT: outcome.id}, result, outcome.id)
 
@@ -103,7 +103,7 @@ class ChunkingPromote(Action):
         batch = _all_parsed(context) if scope == ALL else ids(context, PARSED)
         if not batch:
             return ActionOutput({CHUNKED: []}, {"scope": scope, "chunked": 0})
-        outcome = ended_well("the chunking run", context.modules.chunking.promote(batch))
+        outcome = ended_well("the chunking run", context.modules.chunking.promote(batch, context.watch))
         chunked = list(outcome.sha256s)
         result: JsonObject = {"run": outcome.id, "scope": scope, "chunked": len(chunked), "asked": len(batch)}
         return ActionOutput({CHUNKED: json_list(chunked)}, result)

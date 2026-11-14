@@ -6,12 +6,13 @@ from collections.abc import Callable
 import httpx
 
 from pipeline.adapters import GraphRunStore
-from pipeline.domain import LABORATORY, Engine
+from pipeline.domain import LABORATORY, PRODUCTION, Engine
 from pipeline.models import (
     CHUNKING_EXPERIMENT,
     EMBEDDINGS_EXPERIMENT,
     FILE_BATCH,
     PARSED,
+    RAW_FILES,
     ActionOutput,
     Decision,
     DecisionKind,
@@ -109,3 +110,28 @@ def test_runs_by_status_use_the_indexed_data_route_and_actor_filter() -> None:
     store = GraphRunStore(_client(handler), "/data")
 
     assert store.runs_by_status(RunStatus.WAITING, "lab") == []
+
+
+def test_the_run_keeps_its_parts_and_their_size() -> None:
+    nodes: dict[tuple[str, str], dict[str, object]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/data/batch":
+            for node in json.loads(request.content)["nodes"]:
+                nodes[(node["label"], node["id"])] = node["properties"]
+            return httpx.Response(200, json={})
+        _, _, _, label, id = request.url.path.split("/")
+        found = nodes.get((label, id))
+        if found is None:
+            return httpx.Response(404, json={"detail": "none"})
+        return httpx.Response(200, json={"label": label, "id": id, "properties": found})
+
+    store = GraphRunStore(_client(handler), "/data")
+    run = Engine.start(Engine.new("r1", RunRequest("produccion", "n", None, {}, 1), PRODUCTION, "t0"), "t0")
+    run = Engine.done(run, ActionOutput({RAW_FILES: "i1"}), "t1")
+    run = Engine.done(run, ActionOutput({FILE_BATCH: ["a", "b"]}), "t1")  # the internal task that freezes the batch
+    run = Engine.done(run, ActionOutput({PARSED: ["a"]}), "t2")
+    store.save_run(run, created=True)
+    stored = nodes[("PIPE_CORRIDA", "r1")]
+    assert stored["tamano_parte"] == 1 and len(json.loads(str(stored["partes"]))) == 2
+    assert store.run("r1") == run

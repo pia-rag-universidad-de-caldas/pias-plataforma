@@ -39,6 +39,8 @@ class RunProperties(TypedDict):
     error: NotRequired[str]
     etapa: NotRequired[str]  # the id of the stage at the cursor, for reading the graph
     actor: NotRequired[str]  # who it waits for
+    tamano_parte: NotRequired[int]  # feature 056: the size of its parts
+    partes: NotRequired[str]  # JSON: its parts (sha256s, status, what each gave)
 
 
 class IterationProperties(TypedDict):

@@ -12,6 +12,8 @@ from pipeline.domain.codec import (
     event_to_json,
     iteration_from_json,
     iteration_to_json,
+    part_from_json,
+    part_to_json,
     record_from_json,
     record_to_json,
     selection_from_json,
@@ -162,6 +164,10 @@ def run_properties(run: PipelineRun) -> RunProperties:
         properties["terminado_en"] = run.finished
     if run.error:
         properties["error"] = run.error
+    if run.part_size is not None:
+        properties["tamano_parte"] = run.part_size
+    if run.parts:
+        properties["partes"] = dumps([part_to_json(p) for p in run.parts])
     stage = _stage_at(run)
     if stage:
         properties["etapa"] = stage
@@ -174,6 +180,8 @@ def run_from(id: str, raw: Mapping[str, Json]) -> PipelineRun:
         params = as_object(loads(raw.get("parametros"), f"{where}.parametros"), f"{where}.parametros")
         files = raw.get("archivos")
         waiting = raw.get("espera")
+        parts = raw.get("partes")
+        size = raw.get("tamano_parte")
         return PipelineRun(
             id=id,
             name=_text(raw, "nombre"),
@@ -193,6 +201,10 @@ def run_from(id: str, raw: Mapping[str, Json]) -> PipelineRun:
             started=_optional(raw, "iniciado_en"),
             finished=_optional(raw, "terminado_en"),
             error=_optional(raw, "error"),
+            part_size=size if isinstance(size, int) and not isinstance(size, bool) else None,
+            parts=()
+            if parts is None
+            else tuple(part_from_json(p) for p in _list(loads(parts, f"{where}.partes"), f"{where}.partes")),
         )
     except (PipelineError, ValueError) as e:
         if isinstance(e, UnavailableError):

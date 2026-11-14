@@ -12,7 +12,7 @@ from collections.abc import Callable
 import httpx
 
 from pipeline.config import EXPERIMENT_TIMEOUT, INGESTA_DONE, INGESTA_RUNNING, INGESTA_RUNS
-from pipeline.models import IngestaPort, JobOutcome, Selection, SourcePage, UnavailableError
+from pipeline.models import IngestaPort, JobOutcome, JobWatch, Selection, SourcePage, UnavailableError
 
 from .http import QueryParams
 from .http.jobs import JobClient
@@ -60,5 +60,5 @@ class IngestaClient(JobClient, IngestaPort):
     def has(self, sha256: str) -> bool:
         return self._get("/data/file", (("sha256", sha256),)) is not None
 
-    def ingest(self) -> JobOutcome:
-        return self._job(INGESTA_RUNS, {})
+    def ingest(self, watch: JobWatch | None = None) -> JobOutcome:
+        return self._job(INGESTA_RUNS, {}, watch)  # an ingestion can't be stopped: it is waited out

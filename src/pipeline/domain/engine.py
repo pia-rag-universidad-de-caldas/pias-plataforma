@@ -32,6 +32,7 @@ from pipeline.models import (
     JsonObject,
     JsonValue,
     Modules,
+    PartStatus,
     PipelineRun,
     RunRequest,
     RunStatus,
@@ -46,8 +47,10 @@ from pipeline.models import (
 
 from . import order
 from .actions import REUSABLE, REVIEW_SCORE, action
+from .actions.parts import FREEZE
 from .merge import deep_merge
 from .pairing import LLM
+from .parts import PART_GIVES, PARTS_STAGE, batched, check_parts, merged, part_block, split
 
 EXTERNAL = "external"
 RESUMABLE = frozenset({RunStatus.FAILED, RunStatus.INTERRUPTED, RunStatus.QUEUED, RunStatus.RUNNING})
@@ -94,11 +97,73 @@ def _with(run: PipelineRun, iteration: Iteration) -> tuple[Iteration, ...]:
     return tuple(iteration if (i.stage, i.index) == (iteration.stage, iteration.index) else i for i in run.iterations)
 
 
+def _block(run: PipelineRun) -> tuple[int, int] | None:
+    """The parts block of a run by batch (feature 056); None for any other run."""
+    stages = run.template.stages
+    return part_block(stages) if batched(stages, run.files is not None, run.part_size) else None
+
+
+def _freezing(run: PipelineRun) -> bool:
+    """At the parts block with no batch yet: the internal task that freezes it comes first."""
+    block = _block(run)
+    return (
+        block is not None
+        and block[0] <= run.cursor.stage < block[1]
+        and not run.parts
+        and not isinstance(run.artifacts.get(FILE_BATCH), list)
+    )
+
+
+def _with_part(run: PipelineRun, status: PartStatus, now: str, **changes: JsonValue) -> PipelineRun:
+    """The run with its current part in `status` (and `artifacts`, if given)."""
+    part = run.part
+    if part is None:
+        return run
+    artifacts = changes.get("artifacts")
+    changed = replace(
+        part,
+        status=status,
+        finished=now if status in (PartStatus.DONE, PartStatus.CANCELLED) else part.finished,
+        artifacts=artifacts if isinstance(artifacts, dict) else part.artifacts,
+    )
+    return replace(run, parts=tuple(changed if p.index == part.index else p for p in run.parts))
+
+
+def _parts_from_batch(run: PipelineRun, block: tuple[int, int], now: str) -> PipelineRun:
+    """At the block's first stage, with the batch frozen: its parts, the first one running; an empty batch skips the
+    block."""
+    batch = run.artifacts.get(FILE_BATCH)
+    parts = split([str(s) for s in batch], run.part_size) if isinstance(batch, list) else ()
+    if not parts:
+        return _enter(replace(run, cursor=Cursor(block[1])), now)
+    first = replace(parts[0], status=PartStatus.RUNNING, started=now)
+    return replace(run, parts=(first, *parts[1:]), started=now)
+
+
+def _next_part(run: PipelineRun, block: tuple[int, int], now: str) -> PipelineRun:
+    """The part finished the block: what it gave goes to the run, and the next part starts at the block's first stage
+    (or the run goes on past the block)."""
+    part = run.part
+    assert part is not None
+    run = _with_part(run, PartStatus.DONE, now)
+    run = replace(run, artifacts=merged(run.artifacts, part.artifacts))
+    following = next((p for p in run.parts if p.status == PartStatus.PENDING), None)
+    if following is None:
+        return _enter(replace(run, cursor=Cursor(block[1])), now)
+    started = replace(following, status=PartStatus.RUNNING, started=now)
+    parts = tuple(started if p.index == following.index else p for p in run.parts)
+    return replace(run, parts=parts, cursor=Cursor(block[0]), started=now)
+
+
 def _enter(run: PipelineRun, now: str) -> PipelineRun:
-    """The run at its cursor: inside a cycle that starts, with its first iteration; past the end, done."""
+    """The run at its cursor: inside a cycle that starts, with its first iteration; at the parts block of a run by
+    batch with its batch frozen, with its parts; past the end, done."""
     top = run.template.stages
     if run.cursor.stage >= len(top):
         return replace(run, status=RunStatus.DONE, finished=now, started=None, waiting=None)
+    block = _block(run)
+    if block is not None and run.cursor.stage == block[0] and not run.parts and not _freezing(run):
+        return _parts_from_batch(run, block, now)
     stage = top[run.cursor.stage]
     if stage.is_cycle and run.cursor.step is None:
         config = deep_merge(stage.params, run.params.get(stage.id, {}))
@@ -114,6 +179,9 @@ def _advance(run: PipelineRun, now: str) -> PipelineRun:
     at = _at(run)
     if at is not None and at[1] is not None and cursor.step is not None and cursor.step + 1 < len(at[1].stages):
         return _skip_reused(replace(run, cursor=Cursor(cursor.stage, cursor.step + 1), started=now), now)
+    block = _block(run)
+    if block is not None and run.part is not None and cursor.step is None and cursor.stage + 1 == block[1]:
+        return _next_part(run, block, now)
     return _enter(replace(run, cursor=Cursor(cursor.stage + 1)), now)
 
 
@@ -162,6 +230,7 @@ def _record(
         iteration=iteration.index if iteration else None,
         result=result,
         error=error,
+        part=run.part.index if run.part else None,
     )
     return replace(run, records=(*run.records, record))
 
@@ -233,6 +302,7 @@ class Engine:
         unknown = sorted(set(request.params) - _ids(template.stages))
         if unknown:
             raise InvalidRequest(f"`params` for stages the template doesn't have: {unknown}")
+        check_parts(template.stages, request)
         return PipelineRun(
             id=id,
             name=request.name or f"{template.id} {id}",
@@ -241,6 +311,7 @@ class Engine:
             created=now,
             files=request.files,
             params=request.params,
+            part_size=request.part_size,
         )
 
     @staticmethod
@@ -255,6 +326,8 @@ class Engine:
         at = _at(run)
         if at is None:
             return None
+        if _freezing(run):
+            return Step(PARTS_STAGE, None, FREEZE)
         stage, cycle = at
         return Step(stage, cycle, action(stage))
 
@@ -265,13 +338,28 @@ class Engine:
         at = _at(run)
         if at is None:
             raise ConflictError(f"the run {run.id} has nothing left to do")
+        if _freezing(run):
+            return ActionContext(run, PARTS_STAGE, {}, dict(run.artifacts), modules, store)
         stage, _ = at
         iteration = _iteration(run)
         config = deep_merge(stage.params, run.params.get(stage.id, {}))
         if iteration is not None:
             config = deep_merge(config, iteration.config)
         artifacts = {**run.artifacts, **(iteration.artifacts if iteration else {})}
-        return ActionContext(run, stage, config, artifacts, modules, store, iteration.index if iteration else None)
+        part = run.part
+        if part is not None:  # inside a part: its batch and what its stages gave, never the earlier parts' (056)
+            earlier = {k: v for k, v in artifacts.items() if k not in PART_GIVES}
+            artifacts = {**earlier, FILE_BATCH: list(part.sha256s), **part.artifacts}
+        return ActionContext(
+            run,
+            stage,
+            config,
+            artifacts,
+            modules,
+            store,
+            iteration.index if iteration else None,
+            part.index if part else None,
+        )
 
     @staticmethod
     def done(run: PipelineRun, output: ActionOutput, now: str) -> PipelineRun:
@@ -280,9 +368,15 @@ class Engine:
         at = _at(run)
         if at is None:
             raise ConflictError(f"the run {run.id} has nothing left to do")
+        if _freezing(run):  # the batch is frozen: the parts start at the same stage
+            run = _record(run, PARTS_STAGE, now, "done", output.result)
+            return _enter(replace(run, artifacts={**run.artifacts, **output.artifacts}), now)
         run = _record(run, at[0], now, "done", output.result)
         iteration = _iteration(run)
-        if iteration is None:
+        part = run.part
+        if part is not None and iteration is None:
+            run = _with_part(run, PartStatus.RUNNING, now, artifacts={**part.artifacts, **output.artifacts})
+        elif iteration is None:
             run = replace(run, artifacts={**run.artifacts, **output.artifacts})
         else:
             experiments = (*iteration.experiments, output.experiment) if output.experiment else iteration.experiments
@@ -303,7 +397,8 @@ class Engine:
         """The task at the cursor failed: the run stops there (resume repeats it)."""
         at = _at(run)
         if at is not None:
-            run = _record(run, at[0], now, "failed", error=error)
+            run = _record(run, PARTS_STAGE if _freezing(run) else at[0], now, "failed", error=error)
+        run = _with_part(run, PartStatus.FAILED, now)
         return replace(run, status=RunStatus.FAILED, error=error, waiting=None)
 
     @staticmethod
@@ -366,6 +461,7 @@ class Engine:
             replace(i, status=IterationStatus.DISCARDED, finished=now) if i.status == IterationStatus.RUNNING else i
             for i in run.iterations
         )
+        run = _with_part(run, PartStatus.CANCELLED, now)
         return replace(run, status=RunStatus.CANCELLED, finished=now, waiting=None, iterations=iterations)
 
     @staticmethod
@@ -375,6 +471,7 @@ class Engine:
             raise ConflictError(f"only a failed or interrupted run resumes; {run.id} is {run.status}")
         if run.status == RunStatus.QUEUED:
             return Engine.start(run, now)
+        run = _with_part(run, PartStatus.RUNNING, now)  # a part that failed goes on from its stage (feature 056)
         return replace(run, status=RunStatus.RUNNING, error=None, started=now)
 
     @staticmethod
@@ -415,4 +512,26 @@ class Engine:
     def stage_id(run: PipelineRun) -> str | None:
         """The id of the stage at the cursor (a cycle's step inside one); None past the end."""
         at = _at(run)
-        return at[0].id if at else None
+        if at is None:
+            return None
+        return PARTS_STAGE.id if _freezing(run) else at[0].id
+
+    @staticmethod
+    def batched(run: PipelineRun) -> bool:
+        """Whether it goes by batch through a parts block (feature 056)."""
+        return _block(run) is not None
+
+    @staticmethod
+    def freeze_step() -> Step:
+        return Step(PARTS_STAGE, None, FREEZE)
+
+    @staticmethod
+    def freeze_context(run: PipelineRun, modules: Modules, store: RunStore) -> ActionContext:
+        """What the task that freezes the batch gets (simulate asks it before the run reaches the block)."""
+        return ActionContext(run, PARTS_STAGE, {}, dict(run.artifacts), modules, store)
+
+    @staticmethod
+    def position(run: PipelineRun) -> tuple[Cursor, int, int | None]:
+        """Where the run is (cursor, iteration, part): a worker whose run moved meanwhile drops what it did."""
+        part = run.part
+        return run.cursor, len(run.iterations), part.index if part else None

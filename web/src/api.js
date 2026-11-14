@@ -1,0 +1,138 @@
+// Cliente HTTP del servidor único: lo único del front que sabe de rutas, cabeceras y formatos de error.
+
+export class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status; // 0: no hubo respuesta (servidor caído, red, CORS)
+  }
+}
+
+function detailText(detail) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    // pydantic: [{loc: ["body", "question"], msg: "..."}]
+    return detail
+      .map((d) => {
+        if (typeof d === "string") return d;
+        const where = Array.isArray(d?.loc) ? d.loc.filter((p) => p !== "body").join(".") : "";
+        return where ? `${where}: ${d?.msg ?? ""}` : String(d?.msg ?? "");
+      })
+      .join("; ");
+  }
+  return detail == null ? "" : JSON.stringify(detail);
+}
+
+/** El mensaje de un error: ingesta responde {"detalle"} y los demás módulos {"detail"}. */
+export function errorMessage(status, body) {
+  let text = "";
+  if (body && typeof body === "object") text = detailText(body.detalle ?? body.detail);
+  else if (typeof body === "string") text = body.trim();
+  if (status === 401 || status === 403) text = `${text || "acceso denegado"} (revisa el token en Ajustes)`;
+  if (status === 503 && !text) text = "un servicio del servidor no responde";
+  return `Error ${status}${text ? `: ${text}` : ""}`.slice(0, 500);
+}
+
+/** La URL del WebSocket de una ruta: con apiBase, la suya; si no, la de la página (http→ws, https→wss). */
+export function socketUrl(base, path, location) {
+  const origin = base || `${location.protocol}//${location.host}`;
+  return origin.replace(/^http/, "ws") + path;
+}
+
+const enc = encodeURIComponent;
+
+export function createApi({ base = "", token = "", fetch: send = globalThis.fetch, WebSocket: Socket = globalThis.WebSocket, location = globalThis.location } = {}) {
+  function headers(extra = {}) {
+    // 051: el formato del token puede cambiar; solo se ajusta aquí.
+    return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+  }
+
+  async function request(method, path, { json, form } = {}) {
+    const init = { method, headers: headers(json === undefined ? {} : { "Content-Type": "application/json" }) };
+    if (json !== undefined) init.body = JSON.stringify(json);
+    if (form !== undefined) init.body = form; // el navegador pone el Content-Type con su boundary
+    let response;
+    try {
+      response = await send(base + path, init);
+    } catch (error) {
+      throw new ApiError(0, `No se pudo conectar con el servidor (${base || "este origen"}): ${error?.message ?? error}`);
+    }
+    const type = response.headers.get("content-type") ?? "";
+    const body = response.status === 204 ? null : type.includes("json") ? await response.json().catch(() => null) : await response.text();
+    if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, body));
+    return body;
+  }
+
+  return {
+    request,
+    health: () => request("GET", "/health"),
+    consultasHealth: () => request("GET", "/consultas/health"),
+    chats: () => request("GET", "/consultas/chats"),
+    chat: (id) => request("GET", `/consultas/chats/${enc(id)}`),
+    deleteChat: (id) => request("DELETE", `/consultas/chats/${enc(id)}`),
+    /** body: {question?, chat?, k?, attachments?}; lo vacío no se envía (el servidor rechaza null en algunos campos). */
+    ask: (body) => request("POST", "/consultas/ask", { json: compact(body) }),
+    uploads: () => request("GET", "/ingesta/uploads"),
+    upload: (code, files, FormDataClass = globalThis.FormData) => {
+      const form = new FormDataClass();
+      form.append("code", code);
+      for (const file of files) form.append("files", file, file.name);
+      return request("POST", "/ingesta/uploads", { form });
+    },
+    /** Ingesta, parseo, chunking y embeddings de lo nuevo (049: subir no ingesta). */
+    startProduction: () => request("POST", "/pipeline/runs", { json: { template: "produccion", scope: "new" } }),
+    run: (id) => request("GET", `/pipeline/runs/${enc(id)}`),
+    processes: () => request("GET", "/processes"),
+    /**
+     * Sigue /processes/ws: llama a onBoard con cada tablero. Si el socket no abre o se cae (otro origen, 051), sondea
+     * GET /processes cada `every` ms. Devuelve la función que lo detiene.
+     */
+    watchProcesses(onBoard, { every = 3000, onError = () => {} } = {}) {
+      let stopped = false;
+      let timer = null;
+      let socket = null;
+      const poll = async () => {
+        if (stopped) return;
+        try {
+          onBoard(await request("GET", "/processes"));
+        } catch (error) {
+          onError(error);
+        }
+        if (!stopped) timer = setTimeout(poll, every);
+      };
+      try {
+        if (!Socket || !location) throw new Error("sin WebSocket");
+        socket = new Socket(socketUrl(base, "/processes/ws", location));
+        socket.onmessage = (event) => {
+          try {
+            onBoard(JSON.parse(event.data));
+          } catch {
+            // un mensaje ilegible se salta: el siguiente trae el tablero completo
+          }
+        };
+        socket.onclose = () => {
+          socket = null;
+          if (!stopped && timer === null) poll();
+        };
+      } catch {
+        poll();
+      }
+      return () => {
+        stopped = true;
+        if (timer !== null) clearTimeout(timer);
+        socket?.close();
+      };
+    },
+  };
+}
+
+/** Sin claves vacías, null, undefined ni listas vacías. */
+export function compact(body) {
+  const out = {};
+  for (const [key, value] of Object.entries(body ?? {})) {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    out[key] = value;
+  }
+  return out;
+}

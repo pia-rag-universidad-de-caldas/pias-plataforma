@@ -15,7 +15,7 @@ class RunStatus(StrEnum):
     FINISHED = "finished"  # every document that entered is chunked (or was already)
     PARTIAL = "partial"  # it ended, but some document that entered failed: it can be resumed
     FAILED = "failed"  # the run itself stopped (a document that fails doesn't stop it)
-    INTERRUPTED = "interrupted"  # the server stopped while it was queued or running
+    INTERRUPTED = "interrupted"  # the server stopped while it was queued or running, or it was cancelled (056)
 
     @staticmethod
     def ended(error: str | None, failed: int) -> "RunStatus":
@@ -51,9 +51,12 @@ class RunOutcome:
     chunked: list[str]  # the sha256s chunked with its configuration, the skipped ones too (what goes to embeddings)
     failures: list[DocumentFailure] = field(default_factory=list)
     error: str | None = None  # why the run itself stopped
+    stopped: bool = False  # it was asked to stop (feature 056): the documents after the one it was on weren't reached
 
     @property
     def status(self) -> RunStatus:
+        if self.stopped and not self.error:
+            return RunStatus.INTERRUPTED  # resumable: POST /runs/{id}/resume goes on with its list
         return RunStatus.ended(self.error, self.progress.errors)
 
 
@@ -79,6 +82,7 @@ class ChunkingRun:
     chunked: list[str] = field(default_factory=list)
     error: str | None = None
     resumed: int = 0  # how many times it was resumed
+    cancel_requested: bool = False  # POST /runs/{id}/cancel: it stops after its current document (feature 056)
 
     @property
     def documents(self) -> int:

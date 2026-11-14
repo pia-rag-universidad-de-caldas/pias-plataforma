@@ -1,6 +1,7 @@
 """The official chunking (feature 045): POST /runs chunks with the active configuration the given parsed documents, or
-what is missing (one page of it, or all), and replaces what hung from each JSON; GET /runs[/{id}], DELETE /runs/{id}
-and POST /runs/{id}/resume. A document is never chunked twice with the same configuration over the same parse."""
+what is missing (one page of it, or all), and replaces what hung from each JSON; GET /runs[/{id}], DELETE /runs/{id},
+POST /runs/{id}/cancel (feature 056) and POST /runs/{id}/resume. A document is never chunked twice with the same
+configuration over the same parse."""
 
 from dataclasses import dataclass, field, replace
 from typing import Annotated
@@ -155,6 +156,25 @@ def cancel_run(settings: Settings, runs: Runs, queue: Queue, id: str) -> None:
     runs.on_done()
 
 
+@router.post("/{id}/cancel", responses=NO_RUN | {409: {"model": Error, "description": "the run already ended"}})
+def stop_run(settings: Settings, runs: Runs, queue: Queue, id: str) -> ChunkingRun:
+    """Cancels a run (feature 056): one in line leaves it (as DELETE); one that runs finishes the document it is on,
+    keeps what it chunked and ends `interrupted` (`cancel_requested` until then). Either way POST /runs/{id}/resume
+    goes on with its list, skipping what is done."""
+    run = runs.get(id)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no run with id {id!r} in this session")
+    if queue.cancel(id):
+        runs.cancel(id)
+        record(runs, id, settings.session)
+        runs.on_done()
+        return runs.get(id) or run
+    asked = runs.request_cancel(id)
+    if asked is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"the run already ended: it is {run.status.value}")
+    return asked
+
+
 @router.post(
     "/{id}/resume",
     status_code=status.HTTP_202_ACCEPTED,
@@ -208,6 +228,7 @@ def resume_run(
         progress=RunProgress(),
         failures=[],
         resumed=run.resumed + 1,
+        cancel_requested=False,
     )
     runs.add(again)
     launch(queue, runs, again, settings.session, chunker)

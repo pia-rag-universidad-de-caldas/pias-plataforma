@@ -1,6 +1,7 @@
 """The parsing API (feature 042) on TestClient: data is a dict behind an httpx.MockTransport, the parser a fake."""
 
 import base64
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -60,7 +61,7 @@ def client(data: FakeData) -> Iterator[TestClient]:
 def wait(client: TestClient, id: str) -> Json:
     for _ in range(200):
         run = client.get(f"/runs/{id}").json()
-        if run["status"] in ("finished", "failed"):
+        if run["status"] in ("finished", "failed", "cancelled"):
             return run
         time.sleep(0.01)
     raise AssertionError(f"the run {id} didn't end")
@@ -111,3 +112,36 @@ def test_the_config_is_the_fixed_one_with_its_fingerprint(client: TestClient) ->
 def test_an_unknown_run_is_404(client: TestClient) -> None:
     assert client.get("/runs/nope").status_code == 404
     assert client.delete("/runs/nope").status_code == 404
+
+
+class GatedParser(FakeParser):
+    """Parses only when the test opens its gate (feature 056: a run is cancelled while it parses)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parsing, self.gate = threading.Event(), threading.Event()
+
+    def parse(self, name: str, content: bytes, previous: StoredParse | None = None) -> ParsedOutput:
+        self.parsing.set()
+        self.gate.wait(5)
+        return super().parse(name, content, previous)
+
+
+@pytest.mark.integration
+def test_cancel_lets_the_running_document_end_and_parses_no_more(data: FakeData) -> None:
+    data.nodes[("RAW", B)] = dict(data.nodes[("RAW", A)])
+    parser = GatedParser()
+    with TestClient(create_app(FakeSettings("http://server", data=data), parser)) as client:
+        id = client.post("/runs", json={"sha256s": [A, B]}).json()["id"]
+        assert parser.parsing.wait(5)
+        asked = client.post(f"/runs/{id}/cancel")
+        assert asked.status_code == 200 and asked.json()["cancel_requested"] is True
+        parser.gate.set()
+        run = wait(client, id)
+        assert (run["status"], run["parsed"]) == ("cancelled", [A])  # the one it was on ended and stays
+        assert [d["state"] for d in run["documents"]] == ["parsed", "waiting"]
+        assert client.post(f"/runs/{id}/cancel").status_code == 409  # it already ended
+
+
+def test_cancelling_an_unknown_run_is_404(client: TestClient) -> None:
+    assert client.post("/runs/nope/cancel").status_code == 404

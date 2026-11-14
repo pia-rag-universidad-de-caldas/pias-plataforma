@@ -19,6 +19,7 @@ class RunEvents:
     failure: Callable[[DocumentFailure], None] = _ignore  # a document failed, or wasn't in data
     embedded: Callable[[str], None] = _ignore  # a document's chunks have vectors now (or already had them)
     listed: Callable[[list[str]], None] = _ignore  # the documents a run without sha256s took (feature 057)
+    stop: Callable[[], bool] = lambda: False  # asked before each document: True ends the run there (feature 056)
 
 
 def check_lengths(embedder: Embedder, model: str, limit: int, chunks: list[EmbeddableChunk]) -> None:

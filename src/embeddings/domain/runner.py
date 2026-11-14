@@ -8,7 +8,8 @@ until PUT /config makes the other active.
 Each chunk is embedded with its course in front (feature 057, identity.py): the name and code read from the
 document's header, which only its first chunks have, so that a question naming a course finds the rest of its PIAA
 too. The JSON keeps the course (consultas filters by it) and the chunks the vectors were calculated over (data counts
-what is missing with it). Without sha256s, a run takes what data says is missing when its turn comes."""
+what is missing with it). Without sha256s, a run takes what data says is missing when its turn comes. `events.stop`
+(feature 056) is asked before each document: once it says so, the run ends there, keeping what it did."""
 
 from dataclasses import replace
 
@@ -55,6 +56,8 @@ class Runner:
         if not request.simulate:
             sink.ensure_index(vector_index(GraphLabel.FRAGMENTOS, config.model))  # idempotent: before any vector
         for sha256 in sha256s:
+            if events.stop():
+                break
             progress = Runner._document(source, sink, embedder, config, request, sha256, progress, events)
             events.progress(progress)
         return progress

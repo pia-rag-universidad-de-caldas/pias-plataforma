@@ -50,9 +50,24 @@ class RunRegistry:
     def embedded(self, id: str, sha256: str) -> None:
         self._change(id, lambda r: replace(r, embedded=[*r.embedded, sha256]))
 
-    def finish(self, id: str, progress: RunProgress | None, error: str | None) -> None:
-        """`progress` None: the one it had (it stopped in the middle)."""
-        status = RunStatus.FAILED if error else RunStatus.FINISHED
+    def request_cancel(self, id: str, kind: RunKind) -> EmbeddingRun | None:
+        """A queued or running one is asked to stop after its current document (feature 056); None if it ended."""
+        with self._lock:
+            run = self._runs.get(id)
+            if run is None or run.kind is not kind or run.status not in (RunStatus.QUEUED, RunStatus.RUNNING):
+                return None
+            self._runs[id] = replace(run, cancel_requested=True)
+            return self._runs[id]
+
+    def stopping(self, id: str) -> bool:
+        """Whether it was asked to stop."""
+        with self._lock:
+            run = self._runs.get(id)
+            return run is not None and run.cancel_requested
+
+    def finish(self, id: str, progress: RunProgress | None, error: str | None, stopped: bool = False) -> None:
+        """`progress` None: the one it had (it stopped in the middle). `stopped`: it was asked to (feature 056)."""
+        status = RunStatus.FAILED if error else RunStatus.CANCELLED if stopped else RunStatus.FINISHED
         self._change(
             id, lambda r: replace(r, status=status, finished=now(), progress=progress or r.progress, error=error)
         )

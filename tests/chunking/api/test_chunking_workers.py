@@ -125,3 +125,15 @@ def test_a_run_of_what_is_missing_takes_it_when_its_turn_comes() -> None:
     ended = registry.get("r1")
     assert data.asked == (PARAMETERS.fingerprint, 2, 20)
     assert ended is not None and ended.frozen and ended.sha256s == [A, B]
+
+
+def test_a_run_asked_to_stop_before_its_turn_ends_interrupted_without_chunking() -> None:
+    data, queue, registry = Data(), WorkQueue(), RunRegistry()
+    run = ChunkingRun("r1", RunStatus.QUEUED, "2026", False, PARAMETERS, [A, B])
+    registry.add(run)
+    assert registry.request_cancel("r1") is not None  # feature 056: as if its turn came right after
+    launch(queue, registry, run, lambda: cast(HttpSession, Session(data)), Chunks())
+    drained(queue)
+    ended = registry.get("r1")
+    assert ended is not None and (ended.status, ended.chunked) == (RunStatus.INTERRUPTED, [])
+    assert registry.request_cancel("r1") is None  # it ended: nothing to stop

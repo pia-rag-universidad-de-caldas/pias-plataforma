@@ -345,3 +345,10 @@ def test_a_finished_experiment_isnt_resumed_but_one_left_running_by_another_serv
 
 def test_the_configuration_says_its_fingerprint(client: TestClient) -> None:
     assert client.get("/config").json()["fingerprint"] == PARAMETERS.fingerprint
+
+
+def test_cancelling_a_run_asks_it_to_stop_and_an_unknown_one_is_404(client: TestClient, launched: list[str]) -> None:
+    assert client.post("/runs/nope/cancel").status_code == 404
+    started = client.post("/runs", json={"sha256s": [A]}).json()["id"]  # never queued: launch was replaced
+    answer = client.post(f"/runs/{started}/cancel")
+    assert answer.status_code == 200 and answer.json()["cancel_requested"] is True

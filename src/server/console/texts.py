@@ -152,6 +152,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("parsing", "GET", "/runs"): Text("listar corridas", "Las corridas de parseo, también las de antes de reiniciar."),
     ("parsing", "GET", "/runs/{id}"): Text("ver corrida", "Estado, avance, cada documento y los sha256 parseados."),
     ("parsing", "DELETE", "/runs/{id}"): Text("sacar de la fila", "Saca una corrida en cola; la que corre sigue."),
+    ("parsing", "POST", "/runs/{id}/cancel"): Text(
+        "cancelar", "La que corre termina el documento actual y para; lo parseado queda. Una nueva salta lo hecho."
+    ),
     ("parsing", "GET", "/processes"): Text("ver procesos", "Las corridas de parseo en vivo y las terminadas."),
     ("parsing", "POST", "/preview"): Text(
         "vista previa",
@@ -252,6 +255,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("embeddings", "GET", "/runs"): Text("listar corridas", "La más nueva primero, también las de antes de reiniciar."),
     ("embeddings", "GET", "/runs/{id}"): Text("ver corrida", "Estado, avance, fallos y los sha256 con vectores."),
     ("embeddings", "DELETE", "/runs/{id}"): Text("sacar de la fila", "Saca una corrida en cola; la que corre sigue."),
+    ("embeddings", "POST", "/runs/{id}/cancel"): Text(
+        "cancelar", "La que corre termina el documento actual y para; sus vectores quedan. Una nueva salta lo hecho."
+    ),
     ("embeddings", "POST", "/experiments"): Text(
         "lanzar experimento",
         "Embebe los EXP_CHUNK de un experimento de chunking terminado con un modelo y un límite, un EXP_EMBED por "
@@ -346,6 +352,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("chunking", "GET", "/runs"): Text("listar corridas", "La más nueva primero, también las de antes."),
     ("chunking", "GET", "/runs/{id}"): Text("ver corrida", "Estado, contadores, fallos y qué se chunkeó."),
     ("chunking", "DELETE", "/runs/{id}"): Text("sacar de la fila", "Solo una que espera su turno."),
+    ("chunking", "POST", "/runs/{id}/cancel"): Text(
+        "cancelar", "La que corre termina el documento actual y queda interrumpida; «retomar» sigue con su lista."
+    ),
     ("chunking", "POST", "/runs/{id}/resume"): Text(
         "retomar corrida",
         "Una parcial, fallida o interrumpida, si la configuración activa no cambió: solo lo que falló o no alcanzó.",
@@ -391,7 +400,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ),
     ("pipeline", "POST", "/runs/{id}/events"): Text("anotar evento", "Una nota de un actor; no cambia el estado."),
     ("pipeline", "POST", "/runs/{id}/resume"): Text("reanudar", "Repite una corrida fallida o interrumpida."),
-    ("pipeline", "POST", "/runs/{id}/cancel"): Text("cancelar", "Cancela la corrida."),
+    ("pipeline", "POST", "/runs/{id}/cancel"): Text(
+        "cancelar", "No lanza nada más y pide a parsing, chunking o embeddings cortar tras el documento actual."
+    ),
     ("pipeline", "GET", "/inbox"): Text("ver bandeja", "Las etapas que esperan a un actor (o a todos)."),
     ("pipeline", "GET", "/actors"): Text("listar actores", "Cada actor y su URL de aviso."),
     ("pipeline", "PUT", "/actors/{name}"): Text("registrar actor", "Guarda la URL a la que se le avisa (en memoria)."),

@@ -5,6 +5,7 @@ the server keeps answering (those requests included). It logs ids and counts, ne
 """
 
 import logging
+import threading
 from collections.abc import Callable
 
 from common.logs import brief
@@ -43,11 +44,20 @@ def launch(
         registry.begin(id)
         LOG.info("embeddings %s %s started: %s", current.kind.value, id, current.config.model)
         record()
+        halted = threading.Event()  # the domain stopped because it was asked to (feature 056)
+
+        def stop() -> bool:
+            if registry.stopping(id):
+                halted.set()
+                return True
+            return False
+
         events = RunEvents(
             lambda p: registry.progress(id, p),
             failed,
             lambda sha256: registry.embedded(id, sha256),
             lambda sha256s: registry.listed(id, sha256s),
+            stop,
         )
         try:
             with open_session() as session:
@@ -60,8 +70,9 @@ def launch(
             registry.finish(id, None, f"{type(error).__name__}: {error}")
         else:
             counters = f"embedded={progress.embedded} unchanged={progress.unchanged} errors={progress.errors}"
-            LOG.info("embeddings %s finished: %s chunks=%d", id, counters, progress.chunks)
-            registry.finish(id, progress, None)
+            ended = "cancelled" if halted.is_set() else "finished"
+            LOG.info("embeddings %s %s: %s chunks=%d", id, ended, counters, progress.chunks)
+            registry.finish(id, progress, None, halted.is_set())
         try:
             record()
         finally:

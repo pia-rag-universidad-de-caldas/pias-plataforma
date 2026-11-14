@@ -71,6 +71,7 @@ def launch(
                     now,
                     on_progress=lambda progress: registry.progress(id, progress),
                     on_failure=failed,
+                    stop=lambda: registry.stopping(id),
                 )
         except Exception as error:  # data down before it started, or a bug: never "running" forever
             current = registry.get(id)

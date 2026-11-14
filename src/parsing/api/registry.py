@@ -41,11 +41,32 @@ class RunRegistry:
             parsed = [*run.parsed, result.sha256] if result.state in _HAS_JSON else run.parsed
             self._runs[id] = replace(run, documents=documents, progress=progress, parsed=parsed)
 
+    def request_cancel(self, id: str) -> ParsingRun | None:
+        """A queued or running run is asked to stop after its current document (feature 056); None if it ended."""
+        with self._lock:
+            run = self._runs.get(id)
+            if run is None or run.status not in (RunStatus.QUEUED, RunStatus.RUNNING):
+                return None
+            self._runs[id] = replace(run, cancel_requested=True)
+            return self._runs[id]
+
+    def stopping(self, id: str) -> bool:
+        """Whether the run was asked to stop."""
+        with self._lock:
+            run = self._runs.get(id)
+            return run is not None and run.cancel_requested
+
     def finish(self, id: str, outcome: RunOutcome) -> None:
         with self._lock:
+            if outcome.error:
+                ended = RunStatus.FAILED
+            elif outcome.stopped:
+                ended = RunStatus.CANCELLED
+            else:
+                ended = RunStatus.FINISHED
             self._runs[id] = replace(
                 self._runs[id],
-                status=RunStatus.FAILED if outcome.error else RunStatus.FINISHED,
+                status=ended,
                 finished=now(),
                 progress=outcome.progress,
                 error=outcome.error,

@@ -147,3 +147,21 @@ def test_the_machine_or_data_down_stops_the_run(error: Exception) -> None:
         lambda: "at", lambda: 0.0,
     )  # fmt: skip
     assert outcome.error and outcome.progress.done == 0
+
+
+def test_stop_ends_the_run_before_the_next_document_keeping_what_it_did() -> None:
+    parser, sink = FakeParser(), Sink()
+    found: list[DocumentState] = []
+    outcome = ParsingRunner.run(
+        ParsingRequest(["a", "b"]),
+        Raws({"a": RawState("a"), "b": RawState("b")}),
+        sink,
+        parser,
+        "f1",
+        lambda: "at",
+        lambda: 0.0,
+        lambda r, _: found.append(r.state),
+        stop=lambda: bool(found),  # asked while it parsed the first one
+    )
+    assert outcome.stopped and outcome.error is None
+    assert found == [DocumentState.PARSED] and len(sink.saved) == 1

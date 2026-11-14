@@ -12,7 +12,7 @@ class RunStatus(StrEnum):
     FINISHED = "finished"  # it went over every document (some may have failed: see `failures`)
     FAILED = "failed"  # data or the model went down, or a bug: `error` says why
     INTERRUPTED = "interrupted"  # stored queued or running, but this server isn't running it (it was restarted)
-    CANCELLED = "cancelled"  # taken out of the line before its turn
+    CANCELLED = "cancelled"  # taken out of the line before its turn, or stopped after a document (feature 056)
 
 
 ALIVE = frozenset({RunStatus.QUEUED, RunStatus.RUNNING})
@@ -77,3 +77,4 @@ class EmbeddingRun:
     failures: list[DocumentFailure] = field(default_factory=list)
     embedded: list[str] = field(default_factory=list)  # sha256s whose chunks have vectors now: what the pipeline reads
     error: str | None = None  # why the whole run stopped
+    cancel_requested: bool = False  # POST /runs/{id}/cancel: it stops after its current document (feature 056)

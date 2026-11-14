@@ -1,4 +1,5 @@
-"""POST /runs (a run in line: one at a time), GET /runs, GET /runs/{id} and DELETE /runs/{id}."""
+"""POST /runs (a run in line: one at a time), GET /runs, GET /runs/{id}, DELETE /runs/{id} and POST
+/runs/{id}/cancel (feature 056)."""
 
 from uuid import uuid4
 
@@ -108,3 +109,29 @@ def cancel_run(registry: Registry, queue: Queue, stored: StoredRuns, id: str) ->
     save(stored, cancelled)
     registry.on_done()
     return cancelled
+
+
+@router.post(
+    "/runs/{id}/cancel",
+    responses={
+        404: {"model": Error, "description": "no run with that id in this session"},
+        409: {"model": Error, "description": "the run already ended"},
+    },
+)
+def stop_run(registry: Registry, queue: Queue, stored: StoredRuns, id: str) -> ParsingRun:
+    """Cancels a run (feature 056): one in line leaves it (`cancelled`, as DELETE); one that runs finishes the document
+    it is on and ends `cancelled`, keeping what it parsed (`cancel_requested` until then). There is no resume: a new
+    run skips what is already parsed, and a partial document goes on from its pending pages."""
+    run = registry.get(id)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no run with id {id!r} in this session")
+    if queue.cancel(id):
+        registry.cancel(id)
+        cancelled = registry.get(id) or run
+        save(stored, cancelled)
+        registry.on_done()
+        return cancelled
+    asked = registry.request_cancel(id)
+    if asked is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"the run {id!r} already ended: it is {run.status}")
+    return asked

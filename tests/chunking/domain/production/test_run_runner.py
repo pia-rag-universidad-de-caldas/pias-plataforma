@@ -189,3 +189,10 @@ def test_unparsed_is_said_with_the_way_out() -> None:
 def test_unparsed_ones_dont_make_it_partial() -> None:
     outcome, _ = run(Documents(parsed(A)), Chunks(), A, B)
     assert outcome.progress.unparsed == 1 and outcome.status is RunStatus.FINISHED
+
+
+def test_stop_ends_the_run_interrupted_before_the_next_document() -> None:
+    store = Documents(parsed(A), parsed(B))
+    outcome = RunRunner.run(store, Chunks(), [A, B], PARAMETERS, None, lambda: "2026", stop=lambda: bool(store.saved))
+    assert outcome.stopped and outcome.chunked == [A] and outcome.status is RunStatus.INTERRUPTED
+    assert [b.replace_from.id for b in store.saved if b.replace_from] == [A]  # what it did stays

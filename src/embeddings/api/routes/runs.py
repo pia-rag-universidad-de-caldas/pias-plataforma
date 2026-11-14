@@ -1,4 +1,5 @@
-"""Production: POST /runs (a run in line: one at a time), GET /runs, GET /runs/{id} and DELETE /runs/{id}. A run
+"""Production: POST /runs (a run in line: one at a time), GET /runs, GET /runs/{id}, DELETE /runs/{id} and POST
+/runs/{id}/cancel (feature 056). A run
 embeds the official chunks (FRAGMENTOS) of the given chunked documents with the active configuration, resolved when it
 is queued: changing it afterwards doesn't touch a run that waits or goes."""
 
@@ -123,3 +124,26 @@ def cancel_run(registry: Registry, queue: Queue, stored: StoredRuns, id: str) ->
     save(stored, cancelled)
     registry.on_done()
     return cancelled
+
+
+@router.post(
+    "/{id}/cancel",
+    responses=error(404, "no run with that id in this session") | error(409, "the run already ended"),
+)
+def stop_run(registry: Registry, queue: Queue, stored: StoredRuns, id: str) -> EmbeddingRun:
+    """Cancels a run (feature 056): one in line leaves it (`cancelled`, as DELETE); one that runs finishes the document
+    it is on and ends `cancelled`, keeping the vectors it wrote (`cancel_requested` until then). There is no resume: a
+    new run skips the documents whose vectors are up to date (`unchanged`)."""
+    run = registry.get(id, RUN)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no run with id {id!r} in this session")
+    if queue.cancel(id):
+        registry.cancel(id)
+        cancelled = registry.get(id) or run
+        save(stored, cancelled)
+        registry.on_done()
+        return cancelled
+    asked = registry.request_cancel(id, RUN)
+    if asked is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"the run {id!r} already ended: it is {run.status}")
+    return asked

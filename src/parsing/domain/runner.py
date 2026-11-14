@@ -3,7 +3,8 @@
 For each sha256, in order and once: no RAW → missing; already parsed with this fingerprint (and no `redo`) → skipped;
 otherwise the RAW is read from data, parsed (a partial one of this fingerprint resumes from its pending pages) and
 written in one batch. A document's failure (its fault, or data refusing its batch) is noted on its RAW and the run goes
-on; data down or Docling unable to load stops the run, writing nothing more.
+on; data down or Docling unable to load stops the run, writing nothing more. `stop` (feature 056) is asked before each
+document: once it says so, the run ends there, keeping what it did.
 """
 
 from collections.abc import Callable
@@ -65,6 +66,7 @@ class ParsingRunner:
         now: Callable[[], str],
         timer: Callable[[], float],
         on_document: OnDocument = lambda result, progress: None,
+        stop: Callable[[], bool] = lambda: False,
     ) -> RunOutcome:
         sha256s = Check.unique(request.sha256s)
         progress = RunProgress(total=len(sha256s))
@@ -72,6 +74,8 @@ class ParsingRunner:
         try:
             states = source.states(sha256s)
             for sha256 in sha256s:
+                if stop():
+                    return RunOutcome(progress, stopped=True)
                 state = states.get(sha256)
                 if state is None:
                     result = DocumentResult(sha256, DocumentState.MISSING, error="data has no RAW with this sha256")

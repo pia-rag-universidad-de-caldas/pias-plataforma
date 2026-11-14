@@ -52,7 +52,15 @@ def launch(
         try:
             with open_session() as session:
                 outcome = ParsingRunner.run(
-                    request, session.raws, session.parsed, parser, current.fingerprint, now, time.monotonic, decided
+                    request,
+                    session.raws,
+                    session.parsed,
+                    parser,
+                    current.fingerprint,
+                    now,
+                    time.monotonic,
+                    decided,
+                    lambda: registry.stopping(id),
                 )
         except Exception as error:  # a bug must not leave the run "running" forever (and block the next ones)
             ran = registry.get(id)
@@ -63,6 +71,8 @@ def launch(
         counters = f"parsed={done.parsed} partial={done.partial} errors={done.errors} skipped={done.skipped}"
         if outcome.error:
             LOG.error("parsing run %s stopped: %s (%s)", id, brief(outcome.error), counters)
+        elif outcome.stopped:
+            LOG.info("parsing run %s cancelled after %d of %d documents: %s", id, done.done, done.total, counters)
         else:
             LOG.info("parsing run %s finished: %s missing=%d", id, counters, done.missing)
         record()

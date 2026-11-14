@@ -2,7 +2,8 @@
 asked with and replaces what hung from each JSON. A document is never chunked twice with the same configuration over
 the same parse: each is looked at right before chunking it, and one already done is skipped (and counted as chunked:
 it is). A document without a parse is `sin_parseo`; one that fails is recorded and the rest goes on. Only data failing
-(or the chunker, for every document) stops it. A resume goes over the same list again: what is done is skipped."""
+(or the chunker, for every document) stops it. A resume goes over the same list again: what is done is skipped. `stop`
+(feature 056) is asked before each document: once it says so, the run ends there (`interrupted`, resumable)."""
 
 from collections.abc import Callable
 from contextlib import suppress
@@ -45,6 +46,7 @@ class RunRunner:
         simulate: bool = False,
         on_progress: ProgressCallback = _ignore,
         on_failure: FailureCallback = _ignore,
+        stop: Callable[[], bool] = lambda: False,
     ) -> RunOutcome:
         progress = RunProgress()
         chunked: list[str] = []
@@ -59,6 +61,8 @@ class RunRunner:
 
         try:
             for sha256 in dict.fromkeys(sha256s):
+                if stop():
+                    return RunOutcome(progress, chunked, failures, stopped=True)
                 document = store.document(sha256)
                 if document is None or not document.parsed or document.content is None:
                     fail(sha256, UNPARSED, "unparsed")

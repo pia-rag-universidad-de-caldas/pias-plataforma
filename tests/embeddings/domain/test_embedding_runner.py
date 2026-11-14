@@ -212,3 +212,13 @@ def test_without_sha256s_a_run_takes_what_is_missing() -> None:
     progress = Runner.run(source, sink, FakeEmbedder(), CONFIG, RunRequest([], page=1, per_page=10), events)
     assert listed == [["a"]] and progress.embedded == 1
     assert source.asked_missing == [(vector_property(DEFAULT_MODEL), 1, 10)]
+
+
+def test_stop_ends_the_run_before_the_next_document_keeping_what_it_wrote() -> None:
+    source, sink = FakeChunkSource(), FakeVectorSink()
+    source.add("a", ["uno"])
+    source.add("b", ["dos"])
+    embedded: list[str] = []
+    events = RunEvents(embedded=embedded.append, stop=lambda: bool(embedded))  # asked while it embedded the first
+    progress = Runner.run(source, sink, FakeEmbedder(), CONFIG, RunRequest(["a", "b"]), events)
+    assert (progress.embedded, embedded, len(sink.batches)) == (1, ["a"], 1)

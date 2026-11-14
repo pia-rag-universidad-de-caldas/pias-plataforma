@@ -41,6 +41,21 @@ class RunRegistry:
             run = self._runs.get(id)
             return run is not None and run.status in (RunStatus.QUEUED, RunStatus.RUNNING)
 
+    def request_cancel(self, id: str) -> ChunkingRun | None:
+        """A queued or running run is asked to stop after its current document (feature 056); None if it ended."""
+        with self._lock:
+            run = self._runs.get(id)
+            if run is None or run.status not in (RunStatus.QUEUED, RunStatus.RUNNING):
+                return None
+            self._runs[id] = replace(run, cancel_requested=True)
+            return self._runs[id]
+
+    def stopping(self, id: str) -> bool:
+        """Whether the run was asked to stop."""
+        with self._lock:
+            run = self._runs.get(id)
+            return run is not None and run.cancel_requested
+
     def progress(self, id: str, progress: RunProgress) -> None:
         with self._lock:
             self._runs[id] = replace(self._runs[id], progress=progress)

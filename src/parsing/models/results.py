@@ -10,7 +10,7 @@ class RunStatus(StrEnum):
     FINISHED = "finished"
     FAILED = "failed"
     INTERRUPTED = "interrupted"  # the server stopped while it was queued or running
-    CANCELLED = "cancelled"  # taken out of the line before its turn
+    CANCELLED = "cancelled"  # taken out of the line before its turn, or stopped after a document (feature 056)
 
 
 class DocumentState(StrEnum):
@@ -61,9 +61,11 @@ class ParsingRun:
     documents: list[DocumentResult] = field(default_factory=list)
     parsed: list[str] = field(default_factory=list)
     error: str | None = None  # why the whole run stopped (data down, Docling can't load...)
+    cancel_requested: bool = False  # POST /runs/{id}/cancel: it stops after its current document (feature 056)
 
 
 @dataclass(frozen=True)
 class RunOutcome:
     progress: RunProgress
     error: str | None = None
+    stopped: bool = False  # it was asked to stop: the documents after the one it was on weren't reached

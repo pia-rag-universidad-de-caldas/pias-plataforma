@@ -1,5 +1,6 @@
 """The embeddings API on TestClient: data is a dict behind an httpx.MockTransport, the models a fake."""
 
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -48,7 +49,7 @@ def client(fake_data: FakeData, embedder: FakeEmbedder) -> Iterator[TestClient]:
 def wait(client: TestClient, path: str) -> Json:
     for _ in range(300):
         found = client.get(path).json()
-        if found["status"] in ("finished", "failed"):
+        if found["status"] in ("finished", "failed", "cancelled"):
             return found
         time.sleep(0.01)
     raise AssertionError(f"{path} didn't end")
@@ -114,6 +115,36 @@ def test_a_run_keeps_the_configuration_it_was_queued_with(client: TestClient, fa
     client.delete("/config")
     assert run["config"]["max_tokens"] == 200
     assert fake_data.nodes[("JSON", A)][limit_key(DEFAULT_MODEL)] == 200
+
+
+class GatedEmbedder(FakeEmbedder):
+    """Embeds only when the test opens its gate (feature 056: a run is cancelled while it embeds)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.embedding, self.gate = threading.Event(), threading.Event()
+
+    def embed(self, model: str, texts: list[str], max_tokens: int) -> list[list[float]]:
+        self.embedding.set()
+        self.gate.wait(5)
+        return super().embed(model, texts, max_tokens)
+
+
+@pytest.mark.integration
+def test_cancel_lets_the_running_document_end_and_embeds_no_more(fake_data: FakeData) -> None:
+    chunked_document(fake_data, A, [["uno"]])
+    chunked_document(fake_data, B, [["dos"]])
+    embedder = GatedEmbedder()
+    with app_client(fake_data, embedder) as client:
+        id = client.post("/runs", json={"sha256s": [A, B]}).json()["id"]
+        assert embedder.embedding.wait(5)
+        asked = client.post(f"/runs/{id}/cancel")
+        assert asked.status_code == 200 and asked.json()["cancel_requested"] is True
+        embedder.gate.set()
+        run = wait(client, f"/runs/{id}")
+        assert (run["status"], run["embedded"]) == ("cancelled", [A])
+        assert client.post(f"/runs/{id}/cancel").status_code == 409  # it already ended
+        assert client.post("/runs/nope/cancel").status_code == 404
 
 
 def test_an_unknown_run_is_404(client: TestClient) -> None:

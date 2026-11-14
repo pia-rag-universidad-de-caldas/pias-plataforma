@@ -1,13 +1,15 @@
-"""GET /progress/parsing and GET /progress/chunking: how many current files are parsed and how many parsed documents
-are chunked, and which ones are missing (or done), a page at a time. Read only."""
+"""GET /progress/parsing, /progress/chunking and /progress/embeddings: how many current files are parsed, how many
+parsed documents are chunked and how many chunked ones have a model's vectors, and which ones are missing (or done), a
+page at a time. Read only."""
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from data.api.dependencies import Graph, Paginated
 from data.api.schemas import NEO4J_DOWN, ProgressPage, error
 from data.repository.progress_repository import ProgressRepository
+from data.schema.vector_rules import valid_vector_property
 
 router = APIRouter(prefix="/progress", tags=["progress"])
 
@@ -72,4 +74,23 @@ def chunking_progress(
     never chunked, and the sha256s still to chunk (or, with list=done, the chunked ones), ordered by sha256."""
     counts = progress.chunking_counts(fingerprint)
     found = progress.chunking_ids(listed == "done", fingerprint, pagination.skip, pagination.per_page)
+    return _page(counts, listed, pagination, found)
+
+
+@router.get("/embeddings", responses={422: error("not a vector property"), 503: error(NEO4J_DOWN)})
+def embeddings_progress(
+    progress: Progress,
+    pagination: Paginated,
+    property: Annotated[
+        str, Query(description="the model's vector property, embedding_<model>_<dim> (GET /embeddings/config's)")
+    ],
+    listed: _Listed = "missing",
+) -> ProgressPage:
+    """Over the chunked JSON nodes: how many have that model's vectors over the chunks they have now, how many were
+    embedded over other chunks (`partial`: chunked again since, or embedded before this was recorded) or never, and
+    the sha256s still to embed (or, with list=done, the embedded ones), ordered by sha256."""
+    if not valid_vector_property(property):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "property must be embedding_<model>_<dimensions>")
+    counts = progress.embedding_counts(property)
+    found = progress.embedding_ids(listed == "done", property, pagination.skip, pagination.per_page)
     return _page(counts, listed, pagination, found)

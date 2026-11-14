@@ -15,7 +15,17 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from common.clock import now
-from consultas.config import ATTACHMENT_QUESTION, DESCRIBE_PROMPT, FINISHED_EXPERIMENT, MAX_TEXTS, NOT_FOUND
+from consultas.config import (
+    ATTACHMENT_QUESTION,
+    COURSE_CANDIDATES,
+    COURSE_SEARCH,
+    DESCRIBE_PROMPT,
+    FINISHED_EXPERIMENT,
+    MAX_COURSE_DOCUMENTS,
+    MAX_SEARCH,
+    MAX_TEXTS,
+    NOT_FOUND,
+)
 from consultas.models import (
     Against,
     Answer,
@@ -26,6 +36,7 @@ from consultas.models import (
     ChatSummary,
     ConfigStore,
     Conflict,
+    CourseMatch,
     Generator,
     InvalidQuestion,
     LlmModel,
@@ -46,6 +57,7 @@ from consultas.models import (
 
 from .active_config import resolve
 from .attachments import budgets, check, merged, pieces, spread, vision_model
+from .courses import named, rerank, topic
 from .prompt import messages, with_attachments
 from .records import question_batch
 
@@ -64,6 +76,7 @@ class Found:
     attachments: list[AttachmentUse] = field(default_factory=list)
     images: tuple[str, ...] = ()  # base64 of the attached images: the final LLM sees them if it can
     models: list[LlmModel] = field(default_factory=list)  # what llm said of its models, if it was asked
+    courses: list[CourseMatch] = field(default_factory=list)  # the documents the question named: only theirs searched
 
 
 def _b64(content: bytes) -> str:
@@ -104,20 +117,46 @@ class Asker:
         vector = self.vectors.question(text, experiment.model, experiment.max_tokens)
         return vector, vector.experiment_index, experiment.id
 
+    def _courses(self, text: str, earlier: Sequence[str]) -> list[CourseMatch]:
+        """The documents of the courses the question names (feature 057); if it names none, those the previous
+        question of the chat named ("¿y su bibliografía?")."""
+        for asked in (text, *earlier[-1:]):
+            if asked.strip():
+                found = named(asked, self.retriever.courses(asked, COURSE_CANDIDATES))
+                if found:
+                    return found[:MAX_COURSE_DOCUMENTS]
+        return []
+
+    def _official(self, text: str, vector: QuestionVector, k: int, earlier: Sequence[str]) -> Found:
+        """Over the chunks of the courses the question names, if it names some (and they have vectors); if not, over
+        every official chunk."""
+        courses = self._courses(text, earlier)
+        if courses:
+            sha256s = [c.sha256 for c in courses]
+            read = min(k * COURSE_SEARCH, MAX_SEARCH)
+            sources = self.retriever.search(vector.index, vector.vector, read, None, sha256s)
+            if sources:
+                return Found(vector, rerank(sources, topic(text, courses), k), None, courses=courses)
+        return Found(vector, self.retriever.search(vector.index, vector.vector, k), None)
+
     def search(
         self,
         text: str,
         k: int | None = None,
         against: Against | None = None,
         attachments: Sequence[Attachment] = (),
+        earlier: Sequence[str] = (),
     ) -> Found:
         """The chunks closest to the question (and to its attachments), best first, without the final LLM and without
-        min_score: what was found."""
+        min_score: what was found. An official question that names a course searches only its documents
+        (feature 057; `earlier`: the chat's previous questions, oldest first)."""
         wanted = k if k is not None else resolve(self.config).k
         if not text.strip() and not attachments:
             raise InvalidQuestion("a question needs its text or some attachment")
         if not attachments:
             vector, index, experiment = self._vector(text, against)
+            if against is None:
+                return self._official(text, vector, wanted, earlier)
             return Found(vector, self.retriever.search(index, vector.vector, wanted, experiment), experiment)
         kinds = check(attachments)
         images = [a for a, kind in zip(attachments, kinds, strict=True) if kind is AttachmentKind.IMAGE]
@@ -194,7 +233,8 @@ class Asker:
         k = question.k if question.k is not None else config.k
 
         started = self.clock()
-        found = self.search(question.text, k, question.against, question.attachments)
+        earlier = [turn.question for turn in history]
+        found = self.search(question.text, k, question.against, question.attachments, earlier)
         searched = self.clock()
         cited = [s for s in found.sources if s.score >= config.min_score]
         asked = question.text if question.text.strip() else ATTACHMENT_QUESTION
@@ -226,5 +266,9 @@ class Asker:
             stored["tipos_adjuntos"] = [use.mime for use in found.attachments]
             stored["caracteres_busqueda"] = sum(use.characters for use in found.attachments)
             stored["trozos_busqueda"] = sum(use.pieces for use in found.attachments)
+        if found.courses:  # the documents of the courses it named: only theirs were searched (feature 057)
+            stored["documentos_curso"] = [c.sha256 for c in found.courses]
         self.chats.save(question_batch(chat_id, chat is None, consulta, stored, cited))
-        return Answer(text, cited, chat_id, consulta, model, bool(cited), seconds, laboratory, found.attachments)
+        return Answer(
+            text, cited, chat_id, consulta, model, bool(cited), seconds, laboratory, found.attachments, found.courses
+        )

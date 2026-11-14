@@ -78,12 +78,13 @@ RESOURCES: dict[tuple[str, str], Text] = {
     ("data", "relationships"): Text("relaciones", "Listar, ver, crear, modificar y borrar relaciones de un tipo."),
     ("data", "batch"): Text("lote", "Escribir varios nodos y relaciones en una sola transacción."),
     ("data", "progress"): Text(
-        "avance", "Cuántos archivos están parseados y cuántos documentos chunkeados; cuáles faltan."
+        "avance", "Cuántos archivos están parseados, cuántos documentos chunkeados y embebidos; cuáles faltan."
     ),
     ("data", "pipeline"): Text(
         "corridas del pipeline",
         "Corridas filtradas por estado y actor para la bandeja de revisión.",
     ),
+    ("data", "documents"): Text("documentos", "Los documentos por el curso del que hablan (nombre o código)."),
     ("data", "vectors"): Text("vectores", "Los índices vectoriales que pide embeddings y la búsqueda por similitud."),
     ("chunking", "health"): Text("estado", "Si docling-core está instalado y si data responde."),
     ("chunking", "experiments"): Text(
@@ -195,6 +196,16 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "De los JSON parseados: con chunks, con error y nunca chunkeados, y cuáles faltan (list=done: los hechos). "
         "Con fingerprint (el de GET /chunking/config), uno chunkeado con otra configuración cuenta como faltante.",
     ),
+    ("data", "GET", "/progress/embeddings"): Text(
+        "avance de embeddings",
+        "De los JSON chunkeados: los que tienen los vectores de un modelo sobre sus chunks de ahora y cuáles faltan "
+        "(list=done: los hechos). property es la del modelo (vector_property de GET /embeddings/config).",
+    ),
+    ("data", "POST", "/documents/search"): Text(
+        "buscar por curso",
+        "Los documentos cuyo curso (nombre o código, leído del encabezado del PIAA al embeber) se parece a las "
+        "palabras del texto. Es lo que usa consultas para buscar solo en el curso que nombra una pregunta.",
+    ),
     ("data", "POST", "/batch"): Text(
         "escribir lote",
         "Varios nodos y relaciones en una transacción; replace_from borra antes lo que cuelga de ese nodo.",
@@ -233,8 +244,10 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("embeddings", "POST", "/runs"): Text(
         "embeber documentos",
         "Calcula los vectores de los FRAGMENTOS de esos sha256 chunkeados con la configuración activa (o, con model, "
-        "otro modelo al lado del activo, para cambiar de modelo sin cortar el chat); salta lo que no cambió (force lo "
-        "rehace). Un chunk más largo que el límite hace fallar su documento. Con simulate solo cuenta.",
+        "otro modelo al lado del activo, para cambiar de modelo sin cortar el chat); sin sha256s, los que faltan "
+        "(una página con page y per_page, o todos). Cada chunk lleva delante el curso de su PIAA. Salta lo que no "
+        "cambió (force lo rehace). Un chunk más largo que el límite hace fallar su documento. Con simulate solo "
+        "cuenta.",
     ),
     ("embeddings", "GET", "/runs"): Text("listar corridas", "La más nueva primero, también las de antes de reiniciar."),
     ("embeddings", "GET", "/runs/{id}"): Text("ver corrida", "Estado, avance, fallos y los sha256 con vectores."),

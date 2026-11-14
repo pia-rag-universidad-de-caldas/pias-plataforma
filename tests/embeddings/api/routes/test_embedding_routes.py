@@ -70,6 +70,16 @@ def test_scenario_a_run_embeds_the_chunked_ones_and_says_which(client: TestClien
     assert (again["progress"]["unchanged"], again["embedded"]) == (1, [A])
 
 
+def test_a_run_without_sha256s_takes_what_is_missing(client: TestClient, fake_data: FakeData) -> None:
+    chunked_document(fake_data, A, [["uno"]])
+    fake_data.nodes[("JSON", A)]["huella_chunking"] = "c1"
+    chunked_document(fake_data, B, [["dos"]], state="error")  # not chunked: never missing
+    run = wait(client, f"/runs/{client.post('/runs', json={}).json()['id']}")
+    assert (run["status"], run["sha256s"], run["embedded"]) == ("finished", [A], [A])
+    again = client.post("/runs", json={"simulate": True}).json()  # its mark says it's done
+    assert again["sha256s"] == [] and again["progress"]["total"] == 0
+
+
 def test_simulate_answers_200_and_writes_nothing(client: TestClient, fake_data: FakeData) -> None:
     chunked_document(fake_data, A, [["uno"]])
     answer = client.post("/runs", json={"sha256s": [A], "simulate": True})
@@ -77,7 +87,9 @@ def test_simulate_answers_200_and_writes_nothing(client: TestClient, fake_data: 
     assert fake_data.batches == [] and fake_data.indexes == {}
 
 
-@pytest.mark.parametrize("body", [{"sha256s": []}, {"sha256s": ["nope"]}, {"sha256s": [A], "limit": 3}])
+@pytest.mark.parametrize(
+    "body", [{"sha256s": [A], "page": 1}, {"sha256s": ["nope"]}, {"sha256s": [A], "limit": 3}, {"per_page": 0}]
+)
 def test_an_invalid_body_is_422(client: TestClient, body: Json) -> None:
     assert client.post("/runs", json=body).status_code == 422
 
@@ -183,6 +195,7 @@ def test_the_models_say_their_limits_and_the_default(client: TestClient) -> None
         "max_tokens": spec.max_tokens,
         "default": True,
         "documents": None,  # not asked for: data isn't read
+        "vector_property": "embedding_paraphrase_multilingual_minilm_l12_v2_384",
     }
 
 

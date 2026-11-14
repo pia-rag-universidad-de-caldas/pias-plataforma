@@ -31,6 +31,7 @@ class QuestionProperties(TypedDict):
     tipos_adjuntos: NotRequired[list[str]]
     caracteres_busqueda: NotRequired[int]  # of the texts the attachments searched with (pieces, descriptions)
     trozos_busqueda: NotRequired[int]  # how many texts they were
+    documentos_curso: NotRequired[list[str]]  # the documents of the courses it named: only theirs searched (057)
 
 
 class CitationProperties(TypedDict):

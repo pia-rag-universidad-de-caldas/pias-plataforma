@@ -42,6 +42,7 @@ def hit(id: str, score: float) -> Row:
         "sha256": "a" * 64,
         "origin": "2024/x.pdf",
         "code": "020055",
+        "activity": "Psicología de la percepción",
     }
 
 
@@ -60,6 +61,7 @@ class FakeModules:
     preview_status: int = 200
     models: list[Row] = field(default_factory=lambda: [admitted("qwen"), admitted("qwen2.5vl:3b", vision=True)])
     active_model: str = "qwen"  # GET /llm/config
+    courses: list[Row] = field(default_factory=list)  # what data's document search answers (feature 057)
 
     # data
 
@@ -103,6 +105,8 @@ class FakeModules:
             for row in found:  # the chunks found are in the graph, as in data
                 self.nodes.setdefault((label, str(row["id"])), {"texto": row["text"]})
             return httpx.Response(200, json=found[: body["k"]])
+        if request.method == "POST" and parts == ["documents", "search"]:
+            return httpx.Response(200, json=self.courses[: body["k"]])
         if request.method == "POST" and parts == ["batch"]:
             return self._batch(body)
         if parts[:1] == ["nodes"] and len(parts) == 2:

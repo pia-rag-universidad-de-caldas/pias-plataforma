@@ -99,6 +99,18 @@ class FakeData:
                     properties.pop(str(found["property"]), None)
         return httpx.Response(204)
 
+    def _missing(self, property: str) -> httpx.Response:
+        """GET /data/progress/embeddings?list=missing (feature 057), one page with everything."""
+        key = "huella_chunking_" + property
+        found = sorted(
+            id
+            for (label, id), p in self.nodes.items()
+            if label == "JSON"
+            and p.get("estado_chunking") == "fragmentado"
+            and (p.get(key) is None or p.get(key) != p.get("huella_chunking"))
+        )
+        return httpx.Response(200, json={"page": 1, "pages": 1, "sha256s": found})
+
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             return httpx.Response(503, json={"detail": "Neo4j doesn't answer"})
@@ -109,6 +121,8 @@ class FakeData:
             return self._index(parts[3], json.loads(request.content))
         if request.method == "DELETE" and parts[:3] == ["data", "vectors", "indexes"] and len(parts) == 4:
             return self._drop(parts[3], request.url.params.get("drop_property") == "true")
+        if request.method == "GET" and parts == ["data", "progress", "embeddings"]:
+            return self._missing(request.url.params.get("property", ""))
         if request.method == "GET" and parts[:2] == ["data", "nodes"] and len(parts) == 5:
             return self._relationships(parts[2], parts[3])
         if request.method == "DELETE" and parts[:2] == ["data", "nodes"] and len(parts) == 4:
@@ -168,12 +182,19 @@ class FakeChunkSource:
         self.chunks_of: dict[str, list[EmbeddableChunk]] = {}
         self.experiments: dict[str, str] = {}
         self.experiment_of: dict[str, dict[str, list[EmbeddableChunk]]] = {}
+        self.asked_missing: list[tuple[str, int | None, int | None]] = []
         self.down = False
 
     def add(
-        self, sha256: str, texts: list[str], chunked: bool = True, fingerprints: dict[str, str] | None = None
+        self,
+        sha256: str,
+        texts: list[str],
+        chunked: bool = True,
+        fingerprints: dict[str, str] | None = None,
+        chunking: str | None = None,
+        embedded_over: dict[str, str] | None = None,
     ) -> None:
-        self.documents[sha256] = EmbeddableDocument(sha256, chunked, fingerprints or {})
+        self.documents[sha256] = EmbeddableDocument(sha256, chunked, fingerprints or {}, chunking, embedded_over or {})
         self.chunks_of[sha256] = [EmbeddableChunk(f"{sha256}:{k}", text) for k, text in enumerate(texts)]
 
     def _check(self) -> None:
@@ -187,6 +208,21 @@ class FakeChunkSource:
     def chunks(self, sha256: str) -> list[EmbeddableChunk]:
         self._check()
         return list(self.chunks_of.get(sha256, []))
+
+    def missing(self, property: str, page: int | None, per_page: int | None) -> list[str]:
+        """What data would say is missing: the chunked documents whose mark isn't their huella_chunking."""
+        self._check()
+        self.asked_missing.append((property, page, per_page))
+        key = "huella_chunking_" + property
+        found = sorted(
+            s
+            for s, d in self.documents.items()
+            if d.chunked and (d.chunking is None or d.embedded_over.get(key) != d.chunking)
+        )
+        if page is None:
+            return found
+        size = per_page or len(found) or 1
+        return found[(page - 1) * size : page * size]
 
     def experiment_status(self, experiment: str) -> str | None:
         return self.experiments.get(experiment)

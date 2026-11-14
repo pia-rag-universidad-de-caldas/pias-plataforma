@@ -7,6 +7,7 @@ from typing import ClassVar, Protocol
 from .batch import GraphBatch
 from .concepts import (
     ConsultasConfig,
+    CourseMatch,
     EmbeddingsExperiment,
     LlmModel,
     LlmOptions,
@@ -109,8 +110,20 @@ class Vision(Protocol):
 class Retriever(Protocol):
     """data's search."""
 
-    def search(self, index: str, vector: list[float], k: int, experiment: str | None = None) -> list[Source]:
-        """Best first; nothing if the index doesn't exist (nothing was embedded with that model yet)."""
+    def search(
+        self,
+        index: str,
+        vector: list[float],
+        k: int,
+        experiment: str | None = None,
+        sha256s: Sequence[str] | None = None,
+    ) -> list[Source]:
+        """Best first; nothing if the index doesn't exist (nothing was embedded with that model yet). `sha256s`: only
+        the chunks of those official documents (feature 057)."""
+        ...
+
+    def courses(self, text: str, k: int) -> list[CourseMatch]:
+        """The documents whose course best matches the words of `text` (data's full-text search), best first."""
         ...
 
 

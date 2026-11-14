@@ -27,3 +27,16 @@ def test_list_done_pages_over_the_done_ones(data_client: DataClient) -> None:
 
 def test_an_unknown_list_is_422(data_client: DataClient) -> None:
     assert data_client().get("/progress/chunking?list=nope").status_code == 422
+
+
+PROPERTY = "embedding_minilm_384"
+
+
+def test_the_embeddings_progress_of_a_model(data_client: DataClient) -> None:
+    body = data_client([COUNTS], [{"id": "c"}]).get(f"/progress/embeddings?property={PROPERTY}&per_page=1").json()
+    assert (body["total"], body["missing"], body["sha256s"]) == (5, 3, ["c"])
+
+
+@pytest.mark.parametrize("query", ["", "?property=huella`) DETACH DELETE j //"])
+def test_the_embeddings_progress_needs_a_vector_property(data_client: DataClient, query: str) -> None:
+    assert data_client().get(f"/progress/embeddings{query}").status_code == 422

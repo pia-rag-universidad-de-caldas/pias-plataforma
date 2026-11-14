@@ -44,6 +44,12 @@ def fingerprint_key(model: str) -> str:
     return "huella_" + vector_property(model)
 
 
+def embedded_over_key(model: str) -> str:
+    """huella_chunking_embedding_<model>_<dim>: on the official JSON, the huella_chunking that model's vectors were
+    calculated over (feature 057): data compares it with the JSON's to say what is missing."""
+    return "huella_chunking_" + vector_property(model)
+
+
 def limit_key(model: str) -> str:
     """limite_tokens_embedding_<model>_<dim>: on the official JSON, the limit that model's run used."""
     return "limite_tokens_" + vector_property(model)

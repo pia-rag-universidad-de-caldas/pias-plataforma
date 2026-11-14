@@ -3,7 +3,12 @@ bad document never stops it; only the outside does (UpstreamDown: data or the mo
 
 Each model has its own vector property and fingerprint (feature 055): a run with another model (`model` of the
 request) embeds next to the active one without touching its vectors, so the chat keeps answering with the active one
-until PUT /config makes the other active."""
+until PUT /config makes the other active.
+
+Each chunk is embedded with its course in front (feature 057, identity.py): the name and code read from the
+document's header, which only its first chunks have, so that a question naming a course finds the rest of its PIAA
+too. The JSON keeps the course (consultas filters by it) and the chunks the vectors were calculated over (data counts
+what is missing with it). Without sha256s, a run takes what data says is missing when its turn comes."""
 
 from dataclasses import replace
 
@@ -19,10 +24,11 @@ from embeddings.models import (
     VectorSink,
 )
 
-from .batches import document_batch
+from .batches import document_batch, marked_batch
 from .events import RunEvents, check_lengths, vectors
 from .fingerprint import document_fingerprint
-from .indexes import fingerprint_key, vector_index
+from .identity import HEADER_CHUNKS, identify, passage_heading
+from .indexes import embedded_over_key, fingerprint_key, vector_index, vector_property
 
 NO_JSON = "no JSON in data with that sha256"
 
@@ -42,6 +48,9 @@ class Runner:
         is checked (the lengths too) but nothing is calculated nor written."""
         events = events or RunEvents()
         sha256s = list(dict.fromkeys(request.sha256s))
+        if not sha256s:  # what is missing with that model, now that its turn came
+            sha256s = source.missing(vector_property(config.model), request.page, request.per_page)
+            events.listed(sha256s)
         progress = RunProgress(total=len(sha256s))
         if not request.simulate:
             sink.ensure_index(vector_index(GraphLabel.FRAGMENTOS, config.model))  # idempotent: before any vector
@@ -70,15 +79,19 @@ class Runner:
             return replace(progress, skipped=progress.skipped + 1)
         try:
             chunks = source.chunks(sha256)
-            fingerprint = document_fingerprint(model, chunks)
+            identity = identify([c.text for c in chunks[:HEADER_CHUNKS]], document.file_name)
+            heading = passage_heading(identity)
+            fingerprint = document_fingerprint(model, chunks, heading)
             if fingerprint == document.fingerprints.get(fingerprint_key(model)) and not request.force:
+                if not request.simulate and document.embedded_over.get(embedded_over_key(model)) != document.chunking:
+                    sink.save(marked_batch(sha256, model, identity, document.chunking))  # embedded before 057
                 events.embedded(sha256)
                 return replace(progress, unchanged=progress.unchanged + 1)
             if request.simulate:
                 check_lengths(embedder, model, limit, chunks)
             else:
-                found = vectors(embedder, model, limit, chunks)
-                sink.save(document_batch(sha256, chunks, found, config, fingerprint))
+                found = vectors(embedder, model, limit, chunks, heading)
+                sink.save(document_batch(sha256, chunks, found, config, fingerprint, identity, document.chunking))
                 events.embedded(sha256)
         except DocumentError as error:
             events.failure(DocumentFailure(sha256, str(error)))

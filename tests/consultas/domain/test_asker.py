@@ -14,6 +14,7 @@ from consultas.models import (
     ChatSummary,
     Conflict,
     ConsultasConfig,
+    CourseMatch,
     EmbeddingsExperiment,
     GraphBatch,
     GraphLabel,
@@ -59,10 +60,27 @@ class FakeVectors:
 class FakeRetriever:
     hits: list[Source] = field(default_factory=list)
     searches: list[tuple[str, int, str | None]] = field(default_factory=list)
+    named: list[CourseMatch] = field(default_factory=list)  # what the full-text search answers, to any text
+    texts: list[str] = field(default_factory=list)  # the texts it was asked
+    limited: list[list[str]] = field(default_factory=list)  # the sha256s of each search over some documents
 
-    def search(self, index: str, vector: list[float], k: int, experiment: str | None = None) -> list[Source]:
+    def search(
+        self,
+        index: str,
+        vector: list[float],
+        k: int,
+        experiment: str | None = None,
+        sha256s: Sequence[str] | None = None,
+    ) -> list[Source]:
         self.searches.append((index, k, experiment))
+        if sha256s is not None:
+            self.limited.append(list(sha256s))
+            return [h for h in self.hits if h.sha256 in sha256s][:k]
         return self.hits[:k]
+
+    def courses(self, text: str, k: int) -> list[CourseMatch]:
+        self.texts.append(text)
+        return self.named[:k]
 
 
 @dataclass
@@ -240,3 +258,63 @@ def test_a_search_answers_what_it_found_without_min_score(ports: Ports) -> None:
     ports.retriever.hits = [source("f1", 0.8), source("f2", 0.1)]
     found = ports.asker().search("a", k=2)
     assert [s.id for s in found.sources] == ["f1", "f2"] and ports.retriever.searches[-1] == (VECTOR.index, 2, None)
+
+
+# Feature 057: a question that names a course searches only its documents.
+
+PSICOLOGIA = CourseMatch("p" * 64, "PSICOLOGÍA DE LA PERCEPCIÓN", "0100105", 9.0)
+OTHER = CourseMatch("o" * 64, "Percepción remota", "G7H0001", 3.0)
+
+
+def course_source(id: str, sha256: str) -> Source:
+    return Source(id, 0.8, f"texto {id}", ["Evaluación"], [2], sha256, "2020/x.pdf", "000944", "Psicología")
+
+
+def test_a_question_that_names_a_course_searches_only_its_documents(ports: Ports) -> None:
+    ports.retriever.named = [PSICOLOGIA, OTHER]
+    ports.retriever.hits = [course_source("ajeno", "o" * 64), course_source("suyo", "p" * 64)]
+    answer = ports.asker().ask(Question("¿Qué evalúa psicología de la percepción?"))
+    assert ports.retriever.limited == [["p" * 64]] and [s.id for s in answer.sources] == ["suyo"]
+    assert answer.courses == [PSICOLOGIA]
+    [batch] = ports.chats.saved
+    consulta = next(n for n in batch.nodes if n.key.label.value == "CONSULTA")
+    assert consulta.properties["documentos_curso"] == ["p" * 64]
+
+
+def test_a_question_that_names_no_course_searches_every_chunk(ports: Ports) -> None:
+    ports.retriever.named = [OTHER]
+    ports.retriever.hits = [source("f1", 0.8)]
+    answer = ports.asker().ask(Question("¿Cómo se evalúa la percepción?"))
+    assert ports.retriever.limited == [] and answer.courses == [] and [s.id for s in answer.sources] == ["f1"]
+
+
+def test_a_named_course_without_vectors_falls_back_to_every_chunk(ports: Ports) -> None:
+    ports.retriever.named = [PSICOLOGIA]
+    ports.retriever.hits = [source("f1", 0.8)]  # none of its documents
+    answer = ports.asker().ask(Question("bibliografía de psicología de la percepción"))
+    assert ports.retriever.limited == [["p" * 64]] and [s.id for s in answer.sources] == ["f1"]
+    assert answer.courses == []
+
+
+def test_a_follow_up_keeps_the_course_of_the_previous_question(ports: Ports) -> None:
+    ports.chats.known["c1"] = ChatSummary("c1", "t", "2026", "2026", False)
+    ports.chats.turns = [Turn("¿Qué evalúa psicología de la percepción?", "Parciales [1].")]
+    ports.retriever.named = [PSICOLOGIA]
+    ports.retriever.hits = [course_source("suyo", "p" * 64)]
+    ports.asker().ask(Question("¿y su bibliografía?", chat="c1"))
+    assert ports.retriever.texts == ["¿y su bibliografía?", "¿Qué evalúa psicología de la percepción?"]
+    assert ports.retriever.limited == [["p" * 64]]
+
+
+def test_the_laboratory_never_filters_by_course(ports: Ports) -> None:
+    ports.vectors.experiments["e1"] = EmbeddingsExperiment("e1", "finished", "m", 128)
+    ports.retriever.named = [PSICOLOGIA]
+    ports.asker().search("psicología de la percepción", against=Against("e1"))
+    assert ports.retriever.texts == [] and ports.retriever.limited == []
+
+
+def test_the_prompt_says_the_course_of_each_chunk(ports: Ports) -> None:
+    ports.retriever.hits = [course_source("f1", "a" * 64)]
+    ports.asker().ask(Question("¿Cómo se evalúa?"))
+    [(sent, _)] = ports.generator.calls
+    assert "Actividad académica: Psicología" in sent[-1].content

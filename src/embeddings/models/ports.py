@@ -31,6 +31,11 @@ class ChunkSource(Protocol):
         """FRAGMENTOS under JSON → SECCION, by section order and index."""
         ...
 
+    def missing(self, property: str, page: int | None, per_page: int | None) -> list[str]:
+        """The chunked documents without that vector property's vectors over their current chunks, ordered by
+        sha256 (GET /data/progress/embeddings): one page of them, or (page None) all."""
+        ...
+
     def experiment_status(self, experiment: str) -> str | None:
         """The estado of a chunking EXPERIMENTO; None if there is none with that id."""
         ...

@@ -164,6 +164,22 @@ class Suggester:
         rows = _objects(body.get("nodes")) if isinstance(body, dict) else []
         return [Suggestion(text_of(row.get("id")), _name_of(row.get("properties"))) for row in rows]
 
+    def _missing(self, stage: str, params: Sequence[tuple[str, str]], what: str) -> list[Suggestion]:
+        """The sha256s data says are still missing in a stage (GET /data/progress/<stage>?list=missing), the first
+        MAX_SUGGESTIONS, with how many are missing in all."""
+        query = [("list", "missing"), ("per_page", str(min(MAX_SUGGESTIONS, MAX_PER_PAGE))), *params]
+        body = self._get(f"/data/progress/{stage}", query)
+        found = body.get("sha256s") if isinstance(body, dict) else None
+        missing = text_of(body.get("missing")) if isinstance(body, dict) else "?"
+        self._source = f"GET /data/progress/{stage}?list=missing ({missing} {what}; primeros {MAX_SUGGESTIONS})"
+        return [Suggestion(text_of(sha256), what) for sha256 in found] if isinstance(found, list) else []
+
+    def unparsed(self, _: Operation, __: Mapping[str, str]) -> list[Suggestion]:
+        """The current RAW not parsed with parsing's configuration yet (feature 057): what a run would parse."""
+        config = self._get("/parsing/config")
+        fingerprint = text_of(config.get("fingerprint")) if isinstance(config, dict) else ""
+        return self._missing("parsing", [("fingerprint", fingerprint)] if fingerprint else [], "sin parsear")
+
     def parsing_runs(self, _: Operation, __: Mapping[str, str]) -> list[Suggestion]:
         self._source = "GET /parsing/runs"
         rows = _objects(self._get("/parsing/runs"))
@@ -217,6 +233,12 @@ class Suggester:
             found.append(Suggestion(text_of(row.get("id")), _detail(properties, "estado", "estado_chunking")))
         return found
 
+    def unchunked(self, _: Operation, __: Mapping[str, str]) -> list[Suggestion]:
+        """The parsed JSON not chunked with the active configuration yet (feature 057): what a run would chunk."""
+        config = self._get("/chunking/config")
+        fingerprint = text_of(config.get("fingerprint")) if isinstance(config, dict) else ""
+        return self._missing("chunking", [("fingerprint", fingerprint)] if fingerprint else [], "sin chunkear")
+
     def tokenizers(self, _: Operation, __: Mapping[str, str]) -> list[Suggestion]:
         self._source = "consola: TOKENIZERS de chunking/config (los únicos que chunking acepta)"
         return [Suggestion(name) for name in TOKENIZERS]
@@ -239,6 +261,21 @@ class Suggester:
         found = [s for s in self.parsed(operation, values) if "fragmentado" in s.detail]
         self._source += ", solo los chunkeados"
         return found
+
+    def unembedded(self, _: Operation, values: Mapping[str, str]) -> list[Suggestion]:
+        """The chunked JSON without the vectors of the run's model (the one of the form, or the active one) over their
+        current chunks (feature 057): what a run would embed."""
+        model = values.get("model", "")
+        if model:
+            rows = _objects(self._get("/embeddings/models"))
+            property = next((text_of(r.get("vector_property")) for r in rows if text_of(r.get("name")) == model), "")
+        else:
+            config = self._get("/embeddings/config")
+            property = text_of(config.get("vector_property")) if isinstance(config, dict) else ""
+        if not property:
+            self._source = "GET /embeddings/config (sin la propiedad del modelo: ¿un servidor anterior a la 057?)"
+            return []
+        return self._missing("embeddings", [("property", property)], "sin embeber")
 
     def finished_experiments(self, operation: Operation, values: Mapping[str, str]) -> list[Suggestion]:
         """The chunking experiments whose chunks an embeddings experiment can take: the finished ones."""
@@ -391,7 +428,7 @@ def _chunking_reader(path: str, item: Field) -> Reader | None:
         "id": Suggester.experiments,
         "ids": Suggester.experiments,
         "from_experiment": Suggester.experiments,
-        "sha256s": Suggester.parsed,
+        "sha256s": Suggester.unchunked if path == "/runs" else Suggester.parsed,
         "tokenizer": Suggester.tokenizers,
     }
     return readers.get(name)
@@ -417,7 +454,9 @@ def _parsing_reader(path: str, item: Field) -> Reader | None:
     name = item.name.split(".")[-1]
     if name == "id" and path.startswith("/runs/"):
         return Suggester.parsing_runs
-    return Suggester.raws if name == "sha256s" else None
+    if name == "sha256s":
+        return Suggester.unparsed if path == "/runs" else Suggester.raws
+    return None
 
 
 def _embeddings_reader(path: str, item: Field) -> Reader | None:
@@ -427,7 +466,7 @@ def _embeddings_reader(path: str, item: Field) -> Reader | None:
     readers: dict[str, Reader] = {
         "model": Suggester.models,
         "name": Suggester.models,  # DELETE /models/{name}/vectors (feature 055)
-        "sha256s": Suggester.chunked,
+        "sha256s": Suggester.unembedded if path == "/runs" else Suggester.chunked,
         "chunking_experiment": Suggester.finished_experiments,
     }
     return readers.get(name)

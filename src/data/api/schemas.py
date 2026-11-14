@@ -71,12 +71,12 @@ class NodePage:
 
 @dataclass(frozen=True)
 class ProgressPage:
-    """GET /progress/parsing and /progress/chunking: the counts and a page of the listed sha256s."""
+    """GET /progress/parsing, /chunking and /embeddings: the counts and a page of the listed sha256s."""
 
-    total: int  # current RAW (parsing) or parsed JSON (chunking)
+    total: int  # current RAW (parsing), parsed JSON (chunking) or chunked JSON (embeddings)
     done: int  # parsed / chunked
     missing: int  # total - done
-    partial: int  # parsing: parsed only in part (they count as missing)
+    partial: int  # parsing: parsed only in part; embeddings: over other chunks (they count as missing)
     errors: int  # its last try failed (they count as missing)
     never: int  # never tried
     listed: str  # missing or done (the ?list= asked): what sha256s holds
@@ -133,6 +133,7 @@ class VectorSearch:
     vector: list[float]
     k: int = 5
     experiment: str | None = None  # an embeddings experiment: then the index is an EXP_EMBED one (features 048, 055)
+    sha256s: list[str] | None = None  # only the chunks of these official documents (feature 057; not with experiment)
 
 
 @dataclass(frozen=True)
@@ -147,3 +148,24 @@ class VectorHit:
     sha256: str
     origin: str | None  # from the RAW the JSON came from (None if it has none)
     code: str | None
+    activity: str | None = None  # the course, as embeddings read it from the PIAA's header (feature 057)
+
+
+@dataclass(frozen=True)
+class DocumentSearch:
+    """Body of POST /documents/search (feature 057): the words of a text against the course of each document."""
+
+    text: str
+    k: int = 10
+
+
+@dataclass(frozen=True)
+class DocumentHit:
+    """A chunked document whose course (`name`, `activity_code`) matches the text, with Lucene's score."""
+
+    sha256: str
+    score: float
+    name: str | None  # actividad: the course's name, as embeddings read it from the PIAA's header
+    activity_code: str | None  # codigo_actividad: 0100105, G6K0346...
+    origin: str | None
+    code: str | None  # the PIAA's code (the folder of the corpus)

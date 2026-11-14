@@ -10,7 +10,7 @@ from embeddings.api.dependencies import Config, Source, Vectors
 from embeddings.api.responses import DOWN, INVALID, error
 from embeddings.api.schemas import ServedModel
 from embeddings.config import DEFAULT_MODEL, MODELS
-from embeddings.domain import ActiveModel, documents_per_model, drop_vectors, resolve
+from embeddings.domain import ActiveModel, documents_per_model, drop_vectors, resolve, vector_property
 from embeddings.models import DocumentError, DroppedVectors, UpstreamDown
 
 router = APIRouter(tags=["models"])
@@ -40,6 +40,7 @@ def list_models(
             spec.max_tokens,
             name == DEFAULT_MODEL,
             None if counts is None else counts[name],
+            vector_property(name),
         )
         for name, spec in MODELS.items()
     ]

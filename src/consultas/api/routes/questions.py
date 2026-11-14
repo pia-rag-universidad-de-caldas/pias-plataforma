@@ -97,4 +97,5 @@ def ask(asker: Asking, body: NewQuestion) -> AnswerView:
         SecondsView(answer.seconds.search, answer.seconds.answer),
         answer.laboratory,
         answer.attachments,
+        answer.courses,
     )

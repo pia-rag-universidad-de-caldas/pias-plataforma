@@ -43,7 +43,12 @@ def launch(
         registry.begin(id)
         LOG.info("embeddings %s %s started: %s", current.kind.value, id, current.config.model)
         record()
-        events = RunEvents(lambda p: registry.progress(id, p), failed, lambda sha256: registry.embedded(id, sha256))
+        events = RunEvents(
+            lambda p: registry.progress(id, p),
+            failed,
+            lambda sha256: registry.embedded(id, sha256),
+            lambda sha256s: registry.listed(id, sha256s),
+        )
         try:
             with open_session() as session:
                 progress = work(session, events)

@@ -1,0 +1,29 @@
+# Data · documentos por su curso (feature 057): los JSON cuyo curso (actividad, codigo_actividad, que embeddings lee
+# del encabezado del PIAA al embeber) se parece a las palabras de un texto. Solo lee. consultas lo usa para buscar solo
+# en el curso que nombra una pregunta.
+
+@base = http://127.0.0.1:8000/data
+
+### por el nombre del curso
+POST {{base}}/documents/search
+Content-Type: application/json
+
+{"text": "¿Qué evalúa el curso Psicología de la percepción?", "k": 10}
+
+### por su código
+POST {{base}}/documents/search
+Content-Type: application/json
+
+{"text": "G6K0346"}
+
+### solo los chunks de unos documentos (vector de POST /embeddings/vectors; index el de su modelo)
+POST {{base}}/vectors/search
+Content-Type: application/json
+
+{"index": "vec_fragmentos_paraphrase_multilingual_minilm_l12_v2_384", "vector": [0.0], "k": 5, "sha256s": ["<sha256>"]}
+
+### k fuera de rango (422)
+POST {{base}}/documents/search
+Content-Type: application/json
+
+{"text": "cálculo", "k": 0}

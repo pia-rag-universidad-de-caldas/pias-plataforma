@@ -36,7 +36,19 @@ MATCH (j:JSON)-[:TIENE_SECCION]->(:SECCION)-[:TIENE_FRAGMENTO]->(f)
 WHERE j.estado_chunking = 'fragmentado'
 OPTIONAL MATCH (j)-[:VIENE_DE]->(r:RAW)
 RETURN f.id AS id, score, f.texto AS text, f.encabezados AS headings, f.paginas AS pages,
-       j.id AS sha256, r.origen AS origin, r.codigo AS code
+       j.id AS sha256, r.origen AS origin, r.codigo AS code, j.actividad AS activity
+ORDER BY score DESC
+LIMIT $k
+"""
+# Only the chunks of some documents (feature 057: the course a question names): an exact search over their vectors,
+# with the same score the index gives (vector.similarity.cosine, 0 to 1). A few documents have tens of chunks.
+_DOCUMENTS_SEARCH: LiteralString = """
+MATCH (j:JSON)-[:TIENE_SECCION]->(:SECCION)-[:TIENE_FRAGMENTO]->(f:FRAGMENTOS)
+WHERE j.id IN $sha256s AND j.estado_chunking = 'fragmentado' AND f[$property] IS NOT NULL
+WITH j, f, vector.similarity.cosine(f[$property], $vector) AS score
+OPTIONAL MATCH (j)-[:VIENE_DE]->(r:RAW)
+RETURN f.id AS id, score, f.texto AS text, f.encabezados AS headings, f.paginas AS pages,
+       j.id AS sha256, r.origen AS origin, r.codigo AS code, j.actividad AS activity
 ORDER BY score DESC
 LIMIT $k
 """
@@ -51,8 +63,9 @@ MATCH (:EXP_EMBEDDINGS {id: $experiment})-[:EXP_GENERA_VECTOR]->(v)
 MATCH (c:EXP_CHUNK)-[:EXP_TIENE_VECTOR]->(v)
 MATCH (s:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(c)
 OPTIONAL MATCH (r:RAW {id: s.sha256})
+OPTIONAL MATCH (j:JSON {id: s.sha256})
 RETURN c.id AS id, score, c.texto AS text, c.encabezados AS headings, c.paginas AS pages,
-       s.sha256 AS sha256, r.origen AS origin, r.codigo AS code
+       s.sha256 AS sha256, r.origen AS origin, r.codigo AS code, j.actividad AS activity
 ORDER BY score DESC
 LIMIT $k
 """
@@ -141,6 +154,11 @@ class VectorRepository:
 
     def search(self, index: str, vector: list[float], k: int) -> list[GraphRow]:
         return self._graph.read(_SEARCH, {"index": index, "vector": vector, "k": k, "candidates": k * CANDIDATES})
+
+    def search_documents(self, property: str, vector: list[float], k: int, sha256s: list[str]) -> list[GraphRow]:
+        """Only the official chunks of those documents, by the vectors of `property` (the index's)."""
+        parameters: Parameters = {"property": property, "vector": vector, "k": k, "sha256s": list(sha256s)}
+        return self._graph.read(_DOCUMENTS_SEARCH, parameters)
 
     def search_experiment(self, index: str, vector: list[float], k: int, experiment: str) -> list[GraphRow]:
         """Only the EXP_CHUNK whose vector (EXP_EMBED) the embeddings experiment `experiment` calculated; each row is

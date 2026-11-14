@@ -21,6 +21,7 @@ def context(sources: Sequence[Source]) -> str:
     blocks = []
     for number, source in enumerate(sources, 1):
         facts = [
+            f"Actividad académica: {source.activity}" if source.activity else "",
             source.origin or source.sha256,
             f"PIAA {source.code}" if source.code else "",
             _pages(source.pages),

@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from .batch import router as batch
+from .documents import router as documents
 from .health import router as health
 from .nodes import router as nodes
 from .pipeline_runs import router as pipeline_runs
@@ -11,6 +12,6 @@ from .relationships import router as relationships
 from .schema import router as schema
 from .vectors import router as vectors
 
-ROUTERS: list[APIRouter] = [health, schema, nodes, relationships, batch, progress, vectors, pipeline_runs]
+ROUTERS: list[APIRouter] = [health, schema, nodes, relationships, batch, progress, vectors, documents, pipeline_runs]
 
 __all__ = ["ROUTERS"]

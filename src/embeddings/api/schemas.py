@@ -1,12 +1,12 @@
 """Bodies of the requests and answers (keys in English, like data and chunking). A response that already is an
 embeddings.models model (EmbeddingRun) is used as it is. An unknown key is a 422, never ignored."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
-from embeddings.config import MAX_TEXT, MAX_TEXTS
+from embeddings.config import MAX_PER_PAGE, MAX_TEXT, MAX_TEXTS
 from embeddings.models import ConfigOrigin
 
 STRICT = ConfigDict(extra="forbid")
@@ -33,15 +33,19 @@ class ServedModel:
     max_tokens: int
     default: bool  # the one of the default configuration
     documents: int | None = None  # official documents with its vectors (feature 055); None if data doesn't answer
+    vector_property: str = ""  # embedding_<model>_<dim>: GET /data/progress/embeddings?property= (feature 057)
 
 
 @dataclass(frozen=True)
 class NewRun:
-    """Body of POST /runs: these chunked documents (repeated ones once), with the active configuration."""
+    """Body of POST /runs: these chunked documents (repeated ones once), or what is missing with the model (one page
+    of it, `page` and `per_page`, or all: feature 057), with the active configuration."""
 
     __pydantic_config__ = STRICT
 
-    sha256s: Annotated[list[Sha256], Field(min_length=1)]  # whoever calls (the pipeline, or someone) chooses
+    sha256s: list[Sha256] = field(default_factory=list)  # empty: what data says is missing when its turn comes
+    page: Annotated[int | None, Field(ge=1)] = None
+    per_page: Annotated[int | None, Field(ge=1, le=MAX_PER_PAGE)] = None
     force: bool = False  # embed again even what didn't change
     simulate: bool = False  # only say what it would do: nothing is calculated nor written
     model: str | None = None  # another served model, next to the active one (feature 055); then PUT /config
@@ -96,6 +100,7 @@ class ConfigView:
     modified: str | None
     problem: str | None  # why the stored one isn't used (its model is no longer served, its limit doesn't fit)
     default: DefaultConfig
+    vector_property: str = ""  # of its model: GET /data/progress/embeddings?property= says what is missing (057)
 
 
 @dataclass(frozen=True)

@@ -26,6 +26,10 @@ class EmbeddableDocument:
     sha256: str
     chunked: bool  # estado_chunking is fragmentado: only those are embedded
     fingerprints: Mapping[str, str] = field(default_factory=dict)  # huella_embedding_<model>_<dim> → its value
+    chunking: str | None = None  # huella_chunking: what its chunks came from (chunking writes it)
+    # huella_chunking_embedding_<model>_<dim> → the huella_chunking that model's vectors were calculated over (057)
+    embedded_over: Mapping[str, str] = field(default_factory=dict)
+    file_name: str | None = None  # the RAW's nombre: the course's name when the header doesn't say it (057)
 
 
 class ConfigOrigin(StrEnum):

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 
-from .concepts import AttachmentUse, Source
+from .concepts import AttachmentUse, CourseMatch, Source
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,7 @@ class Answer:
     seconds: Seconds
     laboratory: bool = False  # asked against an embeddings experiment: nothing official
     attachments: list[AttachmentUse] = field(default_factory=list)  # what each attachment searched with
+    courses: list[CourseMatch] = field(default_factory=list)  # the documents it named: only theirs searched (057)
 
 
 @dataclass(frozen=True)

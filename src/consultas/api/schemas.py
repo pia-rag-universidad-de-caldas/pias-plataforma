@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field
 
 from consultas.config import MAX_ATTACHMENTS, MAX_HISTORY, MAX_K, MAX_PROMPT, MAX_QUESTION
-from consultas.models import AttachmentUse, ConfigOrigin, Source
+from consultas.models import AttachmentUse, ConfigOrigin, CourseMatch, Source
 
 STRICT = ConfigDict(extra="forbid")
 type ServiceState = Literal["ok", "unavailable"]
@@ -109,6 +109,7 @@ class AnswerView:
     seconds: SecondsView
     laboratory: bool = False
     attachments: list[AttachmentUse] = field(default_factory=list)  # what each one searched with
+    courses: list[CourseMatch] = field(default_factory=list)  # the documents of the courses it named (feature 057)
 
 
 @dataclass(frozen=True)

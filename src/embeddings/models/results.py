@@ -63,7 +63,9 @@ class EmbeddingRun:
     status: RunStatus
     requested: str  # ISO
     config: EmbeddingConfig  # what it uses: the active one when it was queued, or the experiment's
-    sha256s: list[str] = field(default_factory=list)  # a run: the ones asked for (repeated ones once)
+    sha256s: list[str] = field(default_factory=list)  # a run: the ones asked for (repeated ones once), or taken
+    page: int | None = None  # a run without sha256s: the page of what is missing it takes (None: all; feature 057)
+    per_page: int | None = None
     chunking_experiment: str | None = None  # an experiment: the chunking experiment whose chunks it embeds
     name: str = ""
     description: str = ""

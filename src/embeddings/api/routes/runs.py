@@ -43,17 +43,22 @@ def start_run(
     response: Response,
 ) -> EmbeddingRun:
     """Puts a run in line and answers at once (`queued` if another one is running); follow it with GET /runs/{id} or
-    GET /processes. Each document must be chunked (estado_chunking `fragmentado`); one whose chunks and model didn't
+    GET /processes. Without `sha256s`, the chunked documents missing the model's vectors (GET
+    /data/progress/embeddings), taken when its turn comes: one page (`page`, `per_page`) or all. Each document must be
+    chunked (estado_chunking `fragmentado`); one whose chunks and model didn't
     change since it was embedded is `unchanged` (`force` embeds it again). A chunk longer than the limit makes its
     document fail: it is never cut. `embedded` lists the sha256s whose chunks have vectors when it ends. With `model`
     (another served model), the vectors go next to the active model's, in its own property and index: the chat keeps
     using the active one until PUT /config changes it (feature 055)."""
     if not embedder.available():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MISSING)
+    if new.sha256s and (new.page is not None or new.per_page is not None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "sha256s, or page and per_page: not both")
     if queue.full and not new.simulate:
         raise HTTPException(status.HTTP_409_CONFLICT, LINE_FULL)
     active = run_config(resolve(config), new.model)  # another model: 422 if it isn't served
-    request = RunRequest(list(dict.fromkeys(new.sha256s)), new.simulate, new.force, new.model)
+    page = new.page if new.page is not None or new.per_page is None else 1
+    request = RunRequest(list(dict.fromkeys(new.sha256s)), new.simulate, new.force, new.model, page, new.per_page)
     run = EmbeddingRun(
         id=uuid4().hex[:12],
         kind=RUN,
@@ -61,13 +66,18 @@ def start_run(
         requested=now(),
         config=active,
         sha256s=request.sha256s,
+        page=None if request.sha256s else request.page,
+        per_page=None if request.sha256s else request.per_page,
         simulate=new.simulate,
         force=new.force,
     )
     if new.simulate:  # synchronous: it reads every chunk and counts its tokens, but calculates and writes nothing
         response.status_code = status.HTTP_200_OK
-        progress = Runner.run(source, vectors, embedder, active, request)
-        return replace(run, id=SIMULATION, status=RunStatus.FINISHED, finished=now(), progress=progress)
+        taken: list[str] = []
+        events = RunEvents(listed=taken.extend)
+        progress = Runner.run(source, vectors, embedder, active, request, events)
+        found = replace(run, sha256s=taken) if taken else run
+        return replace(found, id=SIMULATION, status=RunStatus.FINISHED, finished=now(), progress=progress)
     registry.add(run)
 
     def work(session: HttpSession, events: RunEvents) -> RunProgress:

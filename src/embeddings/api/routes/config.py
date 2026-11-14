@@ -9,7 +9,7 @@ from common.clock import now
 from embeddings.api.dependencies import Config
 from embeddings.api.responses import DOWN, INVALID
 from embeddings.api.schemas import ConfigBody, ConfigPatch, ConfigView, DefaultConfig
-from embeddings.domain import default_config, token_limit, usable
+from embeddings.domain import default_config, token_limit, usable, vector_property
 from embeddings.models import ConfigOrigin, EmbeddingConfig
 
 router = APIRouter(prefix="/config", tags=["config"])
@@ -28,6 +28,7 @@ def config_view(stored: EmbeddingConfig | None) -> ConfigView:
         used.modified,
         problem,
         DefaultConfig(default.model, default.max_tokens),
+        vector_property(used.model),
     )
 
 

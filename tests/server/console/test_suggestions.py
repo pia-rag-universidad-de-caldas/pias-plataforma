@@ -62,7 +62,7 @@ def test_experiments_with_the_recent_ones_first_and_chunking_runs(operations: Ca
 
 def test_ingesta_years_and_body_fields_of_chunking(operations: Catalog, find: Find) -> None:
     assert values(find, "ingesta", "GET", "/stats/years/{year}", "year", {}) == ["2024"]
-    assert values(find, "chunking", "POST", "/runs", "sha256s", {}) == ["abc"]  # the parsed ones, from data
+    assert values(find, "chunking", "POST", "/experiments", "sha256s", {}) == ["abc"]  # the parsed ones, from data
     assert values(find, "ingesta", "GET", "/data/file", "sha256", {}) == ["abc"]
 
 
@@ -128,3 +128,49 @@ def test_llm_models_and_pulls(find: Find) -> None:
     assert values(find, "llm", "PUT", "/config", "model", {}) == ["qwen2.5:0.5b"]
     assert values(find, "llm", "POST", "/models/pull", "name", {}) == ["qwen2.5:0.5b"]
     assert values(find, "llm", "GET", "/models/pulls/{id}", "id", {}) == ["pull1"]
+
+
+# Feature 057: a run's sha256s offer only what is still missing in its stage.
+
+PROGRESS: dict[str, JsonValue] = {
+    "/parsing/config": {"fingerprint": "fp-parse"},
+    "/chunking/config": {"fingerprint": "fp-chunk"},
+    "/embeddings/config": {"model": "minilm", "vector_property": "embedding_minilm_384"},
+    "/embeddings/models": [{"name": "e5", "vector_property": "embedding_e5_768"}],
+}
+
+
+def missing_ones(find: Find, module: str, current: dict[str, str]) -> tuple[list[str], list[str]]:
+    """The sha256s offered for POST /<module>/runs and the queries sent to data's progress."""
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/data/progress/"):
+            asked.append(f"{request.url.path}?{request.url.query.decode()}")
+            return httpx.Response(200, json={"missing": 2, "sha256s": ["m1", "m2"]})
+        found = PROGRESS.get(request.url.path)
+        return httpx.Response(200, json=found) if found is not None else httpx.Response(404, json={})
+
+    client = ApiClient(httpx.Client(transport=httpx.MockTransport(answer), base_url="http://test"))
+    operation = find(module, "POST", "/runs")
+    item = next(f for f in operation.fields if f.name == "sha256s")
+    return [s.value for s in Suggester(client, {}).values(operation, item, current).items], asked
+
+
+def test_a_parsing_run_offers_what_is_not_parsed(operations: Catalog, find: Find) -> None:
+    found, [query] = missing_ones(find, "parsing", {})
+    assert found == ["m1", "m2"] and query.startswith("/data/progress/parsing?list=missing")
+    assert "fingerprint=fp-parse" in query
+
+
+def test_a_chunking_run_offers_what_is_not_chunked_with_the_active_configuration(
+    operations: Catalog, find: Find
+) -> None:
+    found, [query] = missing_ones(find, "chunking", {})
+    assert found == ["m1", "m2"] and "/data/progress/chunking?" in query and "fingerprint=fp-chunk" in query
+
+
+def test_an_embeddings_run_offers_what_its_model_has_not_embedded(operations: Catalog, find: Find) -> None:
+    _, [active] = missing_ones(find, "embeddings", {})
+    _, [other] = missing_ones(find, "embeddings", {"model": "e5"})
+    assert "property=embedding_minilm_384" in active and "property=embedding_e5_768" in other

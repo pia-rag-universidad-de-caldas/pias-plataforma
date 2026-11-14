@@ -17,6 +17,18 @@ class Source:
     sha256: str
     origin: str | None  # the file in the corpus (from its RAW)
     code: str | None  # its PIAA
+    activity: str | None = None  # the course it is about, as embeddings read it from the header (feature 057)
+
+
+@dataclass(frozen=True)
+class CourseMatch:
+    """A document whose course data's full-text search matched with a question (feature 057)."""
+
+    sha256: str
+    name: str | None  # the course's name (actividad)
+    activity_code: str | None  # its code (codigo_actividad): 0100105, G6K0346...
+    score: float  # Lucene's: only comparable within one search
+    origin: str | None = None
 
 
 @dataclass(frozen=True)

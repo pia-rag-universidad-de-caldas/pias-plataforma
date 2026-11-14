@@ -29,6 +29,7 @@ from data.models import (
 from .batch_writer import GraphBatchWriter
 from .cypher import integer as _integer
 from .cypher import name as _name
+from .document_repository import DocumentRepository
 
 _NODE: LiteralString = "n.id AS id, properties(n) AS properties"
 # Without some properties (feature 042: a RAW without its `contenido`): what is left of the node, as [key, value] pairs.
@@ -99,7 +100,8 @@ class PiaaRepository:
         self._graph = graph
 
     def ensure_constraints(self) -> None:
-        """One uniqueness constraint on `id` per label (it also creates the index to look up by id)."""
+        """One uniqueness constraint on `id` per label (it also creates the index to look up by id), and the full-text
+        index of the documents by their course."""
         for label in Label:
             constraint: LiteralString = "`piaa_id_" + label.value + "`"
             self._graph.write(
@@ -108,6 +110,7 @@ class PiaaRepository:
         self._graph.write(
             "CREATE INDEX piaa_pipeline_run_status_actor IF NOT EXISTS FOR (n:PIPE_CORRIDA) ON (n.estado, n.actor)"
         )
+        DocumentRepository(self._graph).ensure_index()  # the documents by their course (feature 057)
 
     # Nodes
 

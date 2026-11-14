@@ -66,9 +66,14 @@ class Recording(GraphAdapter):
 def test_there_is_one_constraint_per_label() -> None:
     graph = Recording()
     PiaaRepository(graph).ensure_constraints()
-    assert len(graph.writes) == len(Label) + 1
-    assert "piaa_id_PIAA" in " ".join(c for c, _ in graph.writes)
-    assert "CREATE INDEX piaa_pipeline_run_status_actor" in graph.writes[-1][0]
+    constraints = [c for c, _ in graph.writes if "CREATE CONSTRAINT" in c]
+    assert len(constraints) == len(Label) and "piaa_id_PIAA" in " ".join(constraints)
+
+
+def test_the_documents_get_their_full_text_index() -> None:
+    graph = Recording()
+    PiaaRepository(graph).ensure_constraints()
+    assert any("CREATE FULLTEXT INDEX ft_json_actividad IF NOT EXISTS" in c for c, _ in graph.writes)
 
 
 def test_count_nodes_reads_the_total() -> None:

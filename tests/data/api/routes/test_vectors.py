@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+import pytest
 from fastapi.testclient import TestClient
 
 from data.models import GraphRow
@@ -17,6 +18,7 @@ HIT: GraphRow = {
     "sha256": "a",
     "origin": "o",
     "code": None,
+    "activity": "Cálculo",
 }
 
 
@@ -104,3 +106,15 @@ def test_a_search_without_experiment_in_an_exp_chunk_index_is_422(data_client: D
 def test_a_search_of_an_experiment_answers_its_chunks(data_client: DataClient) -> None:
     answer = data_client([EXP_INDEX], [HIT]).post("/vectors/search", json=EXPERIMENT_SEARCH)
     assert answer.status_code == 200 and answer.json() == [HIT]
+
+
+def test_a_search_over_some_documents_reads_only_their_chunks(data_client: DataClient) -> None:
+    body = {"index": "vec_x", "vector": [1.0, 0.0, 0.0], "sha256s": ["a"]}
+    answer = data_client([INDEX], [HIT]).post("/vectors/search", json=body)
+    assert answer.status_code == 200 and answer.json() == [HIT]
+
+
+@pytest.mark.parametrize("extra", [{"sha256s": []}, {"sha256s": ["a"], "experiment": "e1"}])
+def test_a_search_over_documents_out_of_its_rules_is_422(data_client: DataClient, extra: dict[str, object]) -> None:
+    body = {"index": "vec_x", "vector": [1.0, 0.0, 0.0], **extra}
+    assert data_client([INDEX]).post("/vectors/search", json=body).status_code == 422

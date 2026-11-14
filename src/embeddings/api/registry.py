@@ -43,6 +43,10 @@ class RunRegistry:
     def failure(self, id: str, failure: DocumentFailure) -> None:
         self._change(id, lambda r: replace(r, failures=[*r.failures, failure]))
 
+    def listed(self, id: str, sha256s: list[str]) -> None:
+        """The documents a run without sha256s took when its turn came."""
+        self._change(id, lambda r: replace(r, sha256s=list(sha256s)))
+
     def embedded(self, id: str, sha256: str) -> None:
         self._change(id, lambda r: replace(r, embedded=[*r.embedded, sha256]))
 

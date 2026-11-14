@@ -1,6 +1,7 @@
 """DataClient: the routes of data that consultas uses.
 
-    POST   {data}/vectors/search {index, vector, k, experiment?}   (the closest chunks; 404: no such index yet)
+    POST   {data}/vectors/search {index, vector, k, experiment?, sha256s?}   (the closest chunks; 404: no index yet)
+    POST   {data}/documents/search {text, k}                      (the documents of the courses a text names, 057)
     POST   {data}/batch                                           (a question with its chat and citations, all at once)
     GET    {data}/nodes/{label}?page&per_page                     GET {data}/nodes/{label}/{id}[?omit=...]
     GET    {data}/nodes/{label}/{id}/relationships                DELETE {data}/nodes/{label}/{id}
@@ -15,7 +16,7 @@ import httpx
 
 from common.http import BaseHttpClient, ErrorPolicy, Json, QueryParams, paginate, segment
 from consultas.config import LIST_PAGE
-from consultas.models import DataDown, GraphBatch, GraphLabel, NodeKey, Rejected, Source
+from consultas.models import CourseMatch, DataDown, GraphBatch, GraphLabel, NodeKey, Rejected, Source
 
 from . import mappers as to
 
@@ -49,10 +50,19 @@ class DataClient(BaseHttpClient):
     def __init__(self, client: httpx.Client, path: str) -> None:
         super().__init__(client, path, DATA_ERRORS)
 
-    def search(self, index: str, vector: list[float], k: int, experiment: str | None = None) -> list[Source]:
+    def search(
+        self,
+        index: str,
+        vector: list[float],
+        k: int,
+        experiment: str | None = None,
+        sha256s: Sequence[str] | None = None,
+    ) -> list[Source]:
         body: dict[str, object] = {"index": index, "vector": vector, "k": k}
         if experiment is not None:
             body["experiment"] = experiment
+        if sha256s is not None:
+            body["sha256s"] = list(sha256s)
         response = self._request("POST", "/vectors/search", body=body)
         if response is None:  # no index: nothing was embedded with that model yet
             return []
@@ -60,6 +70,16 @@ class DataClient(BaseHttpClient):
         if not isinstance(found, list):
             raise DataDown(f"it answered a search that isn't a list: {str(found)[:300]}")
         return [to.source(row, DataDown) for row in found]
+
+    def courses(self, text: str, k: int) -> list[CourseMatch]:
+        """POST /documents/search (feature 057); [] from a data without that route (before 057)."""
+        response = self._request("POST", "/documents/search", body={"text": text, "k": k})
+        if response is None:
+            return []
+        found = self._json(response)
+        if not isinstance(found, list):
+            raise DataDown(f"it answered a document search that isn't a list: {str(found)[:300]}")
+        return [to.course(row, DataDown) for row in found]
 
     def save(self, batch: GraphBatch) -> None:
         """All of it or nothing."""

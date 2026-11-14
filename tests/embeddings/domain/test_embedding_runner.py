@@ -1,10 +1,23 @@
 """Runner (production): what changed is embedded, a bad document fails alone, the machine stops it, nothing is cut."""
 
+from dataclasses import replace
+
 import pytest
 from fakes import FakeChunkSource, FakeEmbedder, FakeVectorSink
 
 from embeddings.config import DEFAULT_MODEL
-from embeddings.domain import RunEvents, Runner, document_fingerprint, fingerprint_key, limit_key, vector_property
+from embeddings.domain import (
+    Identity,
+    RunEvents,
+    Runner,
+    document_fingerprint,
+    embedded_over_key,
+    fingerprint_key,
+    limit_key,
+    passage_heading,
+    vector_property,
+)
+from embeddings.domain.events import HEADING_TOKENS
 from embeddings.models import (
     DocumentFailure,
     EmbeddingConfig,
@@ -146,3 +159,56 @@ def test_a_model_with_a_passage_prefix_reads_it_and_counts_it() -> None:
     source.add("b", ["uno dos tres cuatro"])  # with the prefix, 7 > 6
     progress = Runner.run(source, sink, embedder, EmbeddingConfig(OTHER, 6), RunRequest(["b"]))
     assert progress.errors == 1
+
+
+# Feature 057: the course in front of every chunk, the marks on the JSON, and what is missing.
+
+HEADER = ["Actividad académica: CÁLCULO", "Código actividad académica: G7E0001"]  # each chunk under 4 words
+MARK = embedded_over_key(DEFAULT_MODEL)
+
+
+def json_of(sink: FakeVectorSink) -> dict[str, object]:
+    return dict(next(n.properties for b in sink.batches for n in b.nodes if n.key.label is GraphLabel.JSON))
+
+
+def test_every_chunk_is_embedded_with_its_course_in_front() -> None:
+    source, sink, embedder = FakeChunkSource(), FakeVectorSink(), FakeEmbedder()
+    source.add("a", [*HEADER, "dos parciales"], chunking="c1")
+    run(source, sink, RunRequest(["a"]), embedder)
+    [(_, texts, limit)] = embedder.calls
+    assert all(t.startswith("Actividad académica: CÁLCULO · código G7E0001\n") for t in texts)
+    assert limit == CONFIG.max_tokens + HEADING_TOKENS  # the heading doesn't count in the chunk's limit
+    document = json_of(sink)
+    assert (document["actividad"], document["codigo_actividad"], document[MARK]) == ("CÁLCULO", "G7E0001", "c1")
+    heading = passage_heading(Identity("CÁLCULO", "G7E0001"))
+    assert document[KEY] == document_fingerprint(DEFAULT_MODEL, source.chunks("a"), heading)
+
+
+def test_a_course_that_appears_changes_the_fingerprint() -> None:
+    chunks = FakeChunkSource()
+    chunks.add("a", ["uno"])
+    plain = document_fingerprint(DEFAULT_MODEL, chunks.chunks("a"))
+    assert plain != document_fingerprint(DEFAULT_MODEL, chunks.chunks("a"), "Actividad académica: X\n")
+
+
+def test_an_unchanged_document_from_before_gets_only_its_marks() -> None:
+    source, sink = FakeChunkSource(), FakeVectorSink()
+    source.add("a", ["uno"], chunking="c1")
+    source.documents["a"] = replace(
+        source.documents["a"], fingerprints={KEY: document_fingerprint(DEFAULT_MODEL, source.chunks("a"))}
+    )
+    progress, _, _ = run(source, sink, RunRequest(["a"]))
+    assert progress.unchanged == 1 and [n.key.label for b in sink.batches for n in b.nodes] == [GraphLabel.JSON]
+    assert json_of(sink)[MARK] == "c1"
+
+
+def test_without_sha256s_a_run_takes_what_is_missing() -> None:
+    source, sink = FakeChunkSource(), FakeVectorSink()
+    source.add("a", ["uno"], chunking="c1")
+    source.add("b", ["dos"], chunking="c2", embedded_over={MARK: "c2"})  # already embedded over its chunks
+    source.add("c", ["tres"], chunked=False)
+    listed: list[list[str]] = []
+    events = RunEvents(listed=listed.append)
+    progress = Runner.run(source, sink, FakeEmbedder(), CONFIG, RunRequest([], page=1, per_page=10), events)
+    assert listed == [["a"]] and progress.embedded == 1
+    assert source.asked_missing == [(vector_property(DEFAULT_MODEL), 1, 10)]

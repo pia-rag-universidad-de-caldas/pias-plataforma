@@ -22,5 +22,15 @@ GET {{base}}/progress/chunking?list=done&page=1&per_page=50
 # parseo anterior, cuenta como faltante. Es lo que toma POST /chunking/runs sin sha256s
 GET {{base}}/progress/chunking?fingerprint=<fingerprint>
 
+### embeddings (057) · de los JSON chunkeados: con los vectores del modelo sobre sus chunks de ahora, y los que faltan.
+# property es la vector_property de GET /embeddings/config. Es lo que toma POST /embeddings/runs sin sha256s
+GET {{base}}/progress/embeddings?property=embedding_paraphrase_multilingual_minilm_l12_v2_384
+
+### embeddings · los ya embebidos con ese modelo
+GET {{base}}/progress/embeddings?property=embedding_paraphrase_multilingual_minilm_l12_v2_384&list=done
+
+### embeddings · sin property, o una que no es de vectores (422)
+GET {{base}}/progress/embeddings
+
 ### una lista que no existe (422)
 GET {{base}}/progress/chunking?list=nope

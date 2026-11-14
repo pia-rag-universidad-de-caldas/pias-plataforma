@@ -10,6 +10,7 @@ type Properties = Mapping[str, object]  # in practice built from the TypedDicts 
 
 class GraphLabel(StrEnum):
     JSON = "JSON"  # the official document (parsing's, chunked by chunking)
+    RAW = "RAW"  # the file a JSON came from: only its name is read (feature 057)
     SECCION = "SECCION"
     FRAGMENTOS = "FRAGMENTOS"  # the official chunks: they get their vector, one property per model
     EXPERIMENTO = "EXPERIMENTO"  # a chunking experiment

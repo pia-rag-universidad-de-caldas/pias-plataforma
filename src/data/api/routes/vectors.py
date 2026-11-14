@@ -20,6 +20,7 @@ from data.schema.vector_rules import MAX_DIMENSIONS, index_problems, valid_index
 router = APIRouter(prefix="/vectors", tags=["vectors"])
 
 MAX_K = 100
+MAX_DOCUMENTS = 200  # of a search over some documents (feature 057): an exact search reads all their chunks
 _NOT_FOUND = "there is no vector index with that name (nothing was embedded with that model yet)"
 
 
@@ -50,7 +51,7 @@ def _hit(row: GraphRow) -> VectorHit:
     score = row["score"]
     if not isinstance(score, (int, float)):
         raise GraphError(f"expected a score and got {score!r}")
-    origin, code = row.get("origin"), row.get("code")
+    origin, code, activity = row.get("origin"), row.get("code"), row.get("activity")
     return VectorHit(
         id=str(row["id"]),
         score=float(score),
@@ -60,6 +61,7 @@ def _hit(row: GraphRow) -> VectorHit:
         sha256=str(row["sha256"]),
         origin=None if origin is None else str(origin),
         code=None if code is None else str(code),
+        activity=None if activity is None else str(activity),
     )
 
 
@@ -123,7 +125,8 @@ def drop_index(
 def search(vectors: Vectors, body: VectorSearch) -> list[VectorHit]:
     """The official chunks (FRAGMENTOS of a chunked JSON) closest to the vector, best first. With `experiment`, the
     EXP_CHUNK whose vector that embeddings experiment calculated (features 048 and 055), in an EXP_EMBED index: each
-    hit is the chunk, not its EXP_EMBED."""
+    hit is the chunk, not its EXP_EMBED. With `sha256s` (feature 057), only the chunks of those documents, by the
+    index's vectors: an exact search, with the same score."""
     if not 1 <= body.k <= MAX_K:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"k must be between 1 and {MAX_K}")
     if not 1 <= len(body.vector) <= MAX_DIMENSIONS:
@@ -137,7 +140,15 @@ def search(vectors: Vectors, body: VectorSearch) -> list[VectorHit]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{reads} reads {wanted.value}: not that index")
     if len(body.vector) != integer(found["dimensions"]):  # Neo4j would refuse it, and that would be a 503
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"the index has {found['dimensions']} dimensions")
-    if body.experiment is None:
+    if body.sha256s is not None and body.experiment is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "sha256s are official documents: not with experiment"
+        )
+    if body.sha256s is not None and not 1 <= len(body.sha256s) <= MAX_DOCUMENTS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"sha256s must have 1 to {MAX_DOCUMENTS} documents")
+    if body.sha256s is not None:
+        rows = vectors.search_documents(str(found["property"]), body.vector, body.k, body.sha256s)
+    elif body.experiment is None:
         rows = vectors.search(body.index, body.vector, body.k)
     else:
         rows = vectors.search_experiment(body.index, body.vector, body.k, body.experiment)

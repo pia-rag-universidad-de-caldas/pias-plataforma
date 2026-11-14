@@ -31,9 +31,16 @@ def fingerprints(raw: Mapping[str, Json]) -> dict[str, str]:
     return {key: value for key, value in raw.items() if key.startswith(FINGERPRINT) and isinstance(value, str)}
 
 
-def document(sha256: str, raw: Mapping[str, Json]) -> EmbeddableDocument:
-    """An official JSON: whether chunking left it chunked, and what each model's vectors came from."""
-    return EmbeddableDocument(sha256, raw.get(CHUNKED_KEY) == CHUNKED, fingerprints(raw))
+EMBEDDED_OVER = "huella_chunking_embedding_"  # huella_chunking_embedding_<model>_<dim> (feature 057)
+
+
+def document(sha256: str, raw: Mapping[str, Json], file_name: str | None = None) -> EmbeddableDocument:
+    """An official JSON: whether chunking left it chunked, what each model's vectors came from and over which
+    chunks; `file_name`, its RAW's."""
+    over = {key: value for key, value in raw.items() if key.startswith(EMBEDDED_OVER) and isinstance(value, str)}
+    return EmbeddableDocument(
+        sha256, raw.get(CHUNKED_KEY) == CHUNKED, fingerprints(raw), text(raw, "huella_chunking"), over, file_name
+    )
 
 
 def chunk(id: str, raw: Mapping[str, Json]) -> EmbeddableChunk:

@@ -10,6 +10,7 @@ from consultas.models import (
     CitedChunk,
     ConfigOrigin,
     ConsultasConfig,
+    CourseMatch,
     EmbeddingsExperiment,
     LlmModel,
     ModuleDown,
@@ -179,6 +180,18 @@ def source(raw: Json, error: type[ModuleDown]) -> Source:
         sha256=sha256,
         origin=text(body, "origin"),
         code=text(body, "code"),
+        activity=text(body, "activity"),
+    )
+
+
+def course(raw: Json, error: type[ModuleDown]) -> CourseMatch:
+    """A row of POST /data/documents/search (feature 057)."""
+    body = _object(raw, "a document search row", error)
+    sha256 = text(body, "sha256")
+    if sha256 is None:
+        raise error(f"it answered a document search row without its sha256: {str(raw)[:300]}")
+    return CourseMatch(
+        sha256, text(body, "name"), text(body, "activity_code"), number(body, "score") or 0.0, text(body, "origin")
     )
 
 

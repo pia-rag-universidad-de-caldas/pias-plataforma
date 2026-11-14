@@ -2,6 +2,7 @@
 
     GET    {data}/nodes/{label}?page&per_page            GET {data}/nodes/{label}/{id}[?omit=...]
     GET    {data}/nodes/{label}/{id}/relationships       DELETE {data}/nodes/{label}/{id}
+    GET    {data}/progress/embeddings?property&list=missing&page&per_page   (what is missing, feature 057)
     POST   {data}/batch                                  (the vectors, with merge; the records)
     PUT    {data}/vectors/indexes/{name}              DELETE {data}/vectors/indexes/{name}?drop_property=true
 
@@ -93,6 +94,23 @@ class DataClient(BaseHttpClient):
             and r["source"].get("id") == id
             and isinstance(r.get("target"), Mapping)
         ]
+
+    def missing(self, property: str, page: int | None, per_page: int | None) -> list[str]:
+        """GET /progress/embeddings?list=missing: one page, or (page None) every page."""
+        size = per_page or MAX_PER_PAGE
+        first, last = (page, page) if page is not None else (1, None)
+
+        def read(number: int) -> Json:
+            query = (("property", property), ("list", "missing"), ("page", number), ("per_page", size))
+            body = self._get("/progress/embeddings", query)
+            if body is None:
+                raise UpstreamDown(f"data has no {self._path}/progress/embeddings route")
+            return body
+
+        found: list[str] = []
+        for body in paginate(read, "pages", UpstreamDown, first, last):
+            found += [str(s) for s in body.get("sha256s") or [] if isinstance(s, str)]
+        return found
 
     def save(self, batch: GraphBatch) -> None:
         """All of it or nothing; a 4xx (outside the schema, a missing end...) is a DocumentError."""

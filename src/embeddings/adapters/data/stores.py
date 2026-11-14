@@ -33,6 +33,7 @@ from .client import DataClient
 
 L, R = GraphLabel, GraphRelation
 VECTOR = ("embedding",)  # every vector (data reads it as all of embedding_*): ~8 KB of JSON nobody reads back
+FILE = ("contenido",)  # the RAW's file (base64): only its name is read
 PARSED = ("documento",)  # the JSON's whole parsed document (feature 042): not needed to embed
 _RECORD = {RunKind.RUN: L.CORRIDA_EMBEDDINGS, RunKind.EXPERIMENT: L.EXP_EMBEDDINGS}
 
@@ -49,7 +50,13 @@ class HttpChunkSource:
 
     def document(self, sha256: str) -> EmbeddableDocument | None:
         raw = self._data.node(L.JSON, sha256, PARSED)
-        return None if raw is None else to.document(sha256, raw)
+        if raw is None:
+            return None
+        file = self._data.node(L.RAW, sha256, FILE)
+        return to.document(sha256, raw, None if file is None else to.text(file, "nombre"))
+
+    def missing(self, property: str, page: int | None, per_page: int | None) -> list[str]:
+        return self._data.missing(property, page, per_page)
 
     def _chunks(self, section: str, order: int, section_label: GraphLabel, chunk_label: GraphLabel) -> list[Ordered]:
         relation = R.TIENE_FRAGMENTO if chunk_label is L.FRAGMENTOS else R.EXP_TIENE_CHUNK

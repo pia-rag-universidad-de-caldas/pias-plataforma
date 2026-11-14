@@ -14,6 +14,7 @@ class GraphLabel(StrEnum):
     SECCION = "SECCION"
     FRAGMENTOS = "FRAGMENTOS"  # the official chunks: they get their vector, one property per model
     EXPERIMENTO = "EXPERIMENTO"  # a chunking experiment
+    EXP_DOCUMENTO = "EXP_DOCUMENTO"  # what it did with one document (feature 055 part b)
     EXP_SECCION = "EXP_SECCION"
     EXP_CHUNK = "EXP_CHUNK"  # its chunks
     EXP_EMBED = "EXP_EMBED"  # the vector an embeddings experiment calculated for one of them (feature 055)
@@ -25,11 +26,13 @@ class GraphLabel(StrEnum):
 class GraphRelation(StrEnum):
     TIENE_SECCION = "TIENE_SECCION"  # JSON → SECCION
     TIENE_FRAGMENTO = "TIENE_FRAGMENTO"  # SECCION → FRAGMENTOS
-    EXP_GENERA = "EXP_GENERA"  # EXPERIMENTO → EXP_SECCION
+    EXP_TIENE_DOCUMENTO = "EXP_TIENE_DOCUMENTO"  # EXPERIMENTO → EXP_DOCUMENTO (feature 055 part b)
+    EXP_TIENE_SECCION = "EXP_TIENE_SECCION"  # EXP_DOCUMENTO → EXP_SECCION
     EXP_TIENE_CHUNK = "EXP_TIENE_CHUNK"  # EXP_SECCION → EXP_CHUNK
     EXP_USA = "EXP_USA"  # EXP_EMBEDDINGS → EXPERIMENTO (not composition: deleting it never deletes the chunks)
     EXP_TIENE_VECTOR = "EXP_TIENE_VECTOR"  # EXP_CHUNK → EXP_EMBED (composition, feature 055)
     EXP_GENERA_VECTOR = "EXP_GENERA_VECTOR"  # EXP_EMBEDDINGS → EXP_EMBED (composition, feature 055)
+    PIPE_USA = "PIPE_USA"  # PIPE_ITERACION → EXP_EMBEDDINGS: only read (feature 055 part b, 409 when deleting it)
 
 
 class NodeWrite(StrEnum):

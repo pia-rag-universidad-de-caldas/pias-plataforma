@@ -28,9 +28,21 @@ class ExperimentRecord:
 
 @dataclass(frozen=True)
 class DocumentUse:
-    """An EXP_USA as read: what an experiment did with one document (feature 045, to resume it)."""
+    """An EXP_DOCUMENTO as read: what an experiment did with one document (feature 045, to resume it)."""
 
     sha256: str
     chunked: bool  # estado fragmentado
     chunks: int
     tokens: list[int]  # of each chunk; empty if it was stored before feature 045
+
+
+@dataclass(frozen=True)
+class ExperimentDependents:
+    """What uses an experiment (feature 055 part b): deleting it would leave them pointing at nothing."""
+
+    embeddings: list[str]  # ids of the EXP_EMBEDDINGS over its chunks (EXP_USA)
+    pipeline: list[str]  # ids of the PIPE_ITERACION that link it (PIPE_USA)
+
+    @property
+    def any(self) -> bool:
+        return bool(self.embeddings or self.pipeline)

@@ -130,6 +130,7 @@ def test_an_embeddings_experiment_takes_only_its_vectors_and_a_chunking_one_take
     repository.write_batch(
         [
             node(L.EXPERIMENTO, p + "x"),
+            node(L.EXP_DOCUMENTO, p + "x:d"),
             node(L.EXP_SECCION, p + "s"),
             node(L.EXP_CHUNK, p + "c"),
             node(L.EXP_EMBEDDINGS, p + "e1"),
@@ -138,7 +139,8 @@ def test_an_embeddings_experiment_takes_only_its_vectors_and_a_chunking_one_take
             node(L.EXP_EMBED, p + "e2:c"),
         ],
         [
-            link(T.EXP_GENERA, (L.EXPERIMENTO, p + "x"), (L.EXP_SECCION, p + "s")),
+            link(T.EXP_TIENE_DOCUMENTO, (L.EXPERIMENTO, p + "x"), (L.EXP_DOCUMENTO, p + "x:d")),
+            link(T.EXP_TIENE_SECCION, (L.EXP_DOCUMENTO, p + "x:d"), (L.EXP_SECCION, p + "s")),
             link(T.EXP_TIENE_CHUNK, (L.EXP_SECCION, p + "s"), (L.EXP_CHUNK, p + "c")),
             link(T.EXP_USA, (L.EXP_EMBEDDINGS, p + "e1"), (L.EXPERIMENTO, p + "x")),
             *(link(T.EXP_TIENE_VECTOR, (L.EXP_CHUNK, p + "c"), (L.EXP_EMBED, f"{p}{e}:c")) for e in ("e1", "e2")),
@@ -149,5 +151,5 @@ def test_an_embeddings_experiment_takes_only_its_vectors_and_a_chunking_one_take
     assert repository.write_batch([], [], NodeRef(L.EXP_EMBEDDINGS, p + "e1")).deleted == 1
     assert not exists(real_graph, L.EXP_EMBED, p + "e1:c") and exists(real_graph, L.EXP_EMBED, p + "e2:c")
     assert exists(real_graph, L.EXPERIMENTO, p + "x") and exists(real_graph, L.EXP_CHUNK, p + "c")
-    assert repository.write_batch([], [], NodeRef(L.EXPERIMENTO, p + "x")).deleted == 3
+    assert repository.write_batch([], [], NodeRef(L.EXPERIMENTO, p + "x")).deleted == 4
     assert not exists(real_graph, L.EXP_EMBED, p + "e2:c") and exists(real_graph, L.EXP_EMBEDDINGS, p + "e2")

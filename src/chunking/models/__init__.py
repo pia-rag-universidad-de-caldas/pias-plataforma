@@ -37,7 +37,7 @@ from .ports import (
     ServiceProbe,
     SinkError,
 )
-from .queries import DocumentUse, ExperimentRecord
+from .queries import DocumentUse, ExperimentDependents, ExperimentRecord
 from .requests import ExperimentRequest, RunRequest
 from .results import (
     RESUMABLE,
@@ -59,9 +59,9 @@ from .stored import (
     ChunkingParametersProperties,
     ChunkProperties,
     ConfigProperties,
+    ExperimentDocumentProperties,
     ExperimentProperties,
     ExperimentSectionProperties,
-    ExperimentUseProperties,
     JsonChunkingFailure,
     JsonChunkingMark,
     JsonChunkingProperties,
@@ -92,6 +92,8 @@ __all__ = [
     "DocumentResult",
     "DocumentStore",
     "DocumentUse",
+    "ExperimentDependents",
+    "ExperimentDocumentProperties",
     "ExperimentOutcome",
     "ExperimentProgress",
     "ExperimentProperties",
@@ -101,7 +103,6 @@ __all__ = [
     "ExperimentSectionProperties",
     "ExperimentStatus",
     "ExperimentStore",
-    "ExperimentUseProperties",
     "GraphBatch",
     "GraphLabel",
     "GraphLink",

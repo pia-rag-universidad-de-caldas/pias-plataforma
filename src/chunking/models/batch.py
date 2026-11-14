@@ -23,6 +23,7 @@ class GraphLabel(StrEnum):
     FRAGMENTOS = "FRAGMENTOS"  # a chunk
     # Experiments (feature 043): their own labels, never mixed with production.
     EXPERIMENTO = "EXPERIMENTO"
+    EXP_DOCUMENTO = "EXP_DOCUMENTO"  # what one experiment did with one document (feature 055 part b)
     EXP_SECCION = "EXP_SECCION"  # a heading path of a document in one experiment
     EXP_CHUNK = "EXP_CHUNK"
     CONFIG_OFICIAL = "CONFIG_OFICIAL"  # the active configuration (one node)
@@ -32,9 +33,13 @@ class GraphLabel(StrEnum):
 class GraphRelation(StrEnum):
     TIENE_SECCION = "TIENE_SECCION"  # JSON → SECCION
     TIENE_FRAGMENTO = "TIENE_FRAGMENTO"  # SECCION → FRAGMENTOS
-    EXP_USA = "EXP_USA"  # EXPERIMENTO → JSON (what it did with the document)
-    EXP_GENERA = "EXP_GENERA"  # EXPERIMENTO → EXP_SECCION
+    EXP_TIENE_DOCUMENTO = "EXP_TIENE_DOCUMENTO"  # EXPERIMENTO → EXP_DOCUMENTO (feature 055 part b)
+    EXP_DE = "EXP_DE"  # EXP_DOCUMENTO → JSON (not composition: the official document stays)
+    EXP_TIENE_SECCION = "EXP_TIENE_SECCION"  # EXP_DOCUMENTO → EXP_SECCION
     EXP_TIENE_CHUNK = "EXP_TIENE_CHUNK"  # EXP_SECCION → EXP_CHUNK
+    # Only read, never written by chunking: what depends on an experiment (feature 055 part b, 409 when deleting it).
+    EXP_USA = "EXP_USA"  # EXP_EMBEDDINGS → EXPERIMENTO (an embeddings experiment over its chunks)
+    PIPE_USA = "PIPE_USA"  # PIPE_ITERACION → EXPERIMENTO (a pipeline run that links it)
 
 
 class NodeWrite(StrEnum):

@@ -266,7 +266,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("embeddings", "GET", "/experiments"): Text("listar experimentos", "También los de antes de reiniciar."),
     ("embeddings", "GET", "/experiments/{id}"): Text("ver experimento", "Modelo, límite, avance y fallos."),
     ("embeddings", "DELETE", "/experiments/{id}"): Text(
-        "borrar experimento", "Borra su registro y sus EXP_EMBED; los chunks y los vectores de otros quedan."
+        "borrar experimento",
+        "Borra su registro y sus EXP_EMBED; los chunks y los vectores de otros quedan. 409 si una corrida del "
+        "pipeline lo enlaza (force lo borra igual).",
     ),
     ("embeddings", "POST", "/experiments/{id}/apply"): Text(
         "aplicar configuración", "Copia su modelo y límite a la activa; no embebe nada."
@@ -330,7 +332,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "ver experimento", "Configuración, progreso, resultados y qué documentos chunkeó."
     ),
     ("chunking", "DELETE", "/experiments/{id}"): Text(
-        "borrar experimento", "Borra sus secciones y chunks; los JSON quedan."
+        "borrar experimento",
+        "Borra sus documentos, secciones, chunks y vectores; los JSON quedan. 409 si un experimento de embeddings lo "
+        "usa (bórralo antes) o, sin force, si una corrida del pipeline lo enlaza.",
     ),
     ("chunking", "POST", "/experiments/{id}/apply"): Text(
         "aplicar configuración", "Copia la configuración de un experimento terminado a la activa; no chunkea nada."

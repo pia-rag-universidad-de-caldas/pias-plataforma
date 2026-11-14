@@ -4,7 +4,7 @@ data's JSON becomes chunking models in data/mappers.py.
     POST   {data}/batch                               chunks under a JSON, experiments, the configuration, runs
     GET    {data}/nodes/JSON/{sha256}                 a parsed document (parsing's, feature 042)
     GET    {data}/progress/chunking                   what is missing with a configuration (feature 045)
-    GET    {data}/nodes/EXPERIMENTO[/{id}[/relationships]]
+    GET    {data}/nodes/EXPERIMENTO[/{id}[/relationships]]   (and EXP_DOCUMENTO/{id}: feature 055 part b)
     GET    {data}/nodes/CONFIG_OFICIAL/{id}, {data}/nodes/CORRIDA_CHUNKING[/{id}]
     DELETE {data}/nodes/{EXPERIMENTO|CONFIG_OFICIAL}/{id}
 """
@@ -19,6 +19,7 @@ from chunking.models import (
     ChunkingRun,
     ConfigProperties,
     DocumentUse,
+    ExperimentDependents,
     ExperimentRecord,
     GraphBatch,
     GraphLabel,
@@ -67,6 +68,7 @@ class GraphExperimentStore(GraphDocumentStore):
     def __init__(self, client: httpx.Client, path: str) -> None:
         super().__init__(client, path)
         self._experiments = GraphNodesClient(client, path, L.EXPERIMENTO)
+        self._documents_of = GraphNodesClient(client, path, L.EXP_DOCUMENTO)
 
     def experiment(self, id: str) -> ExperimentRecord | None:
         p = self._experiments.properties(id)
@@ -81,16 +83,30 @@ class GraphExperimentStore(GraphDocumentStore):
         return sorted(records, key=lambda r: r.created, reverse=True)
 
     def documents(self, experiment_id: str) -> list[str]:
-        return [target for target, _ in self._experiments.outgoing(experiment_id, GraphRelation.EXP_USA)]
+        return [use.sha256 for use in self.uses(experiment_id)]
 
     def uses(self, experiment_id: str) -> list[DocumentUse]:
-        return [to.use(target, p) for target, p in self._experiments.outgoing(experiment_id, GraphRelation.EXP_USA)]
+        """One read per EXP_DOCUMENTO of the experiment (feature 055 part b), in the order data answers them."""
+        found: list[DocumentUse] = []
+        for id, _ in self._experiments.outgoing(experiment_id, GraphRelation.EXP_TIENE_DOCUMENTO):
+            raw = self._documents_of.properties(id)
+            if raw is not None:
+                found.append(to.use(id.rsplit(":", 1)[-1], raw))
+        return found
+
+    def dependents(self, id: str) -> ExperimentDependents:
+        """From the relationships of the EXPERIMENTO (read once per type)."""
+        return ExperimentDependents(
+            embeddings=self._experiments.incoming(id, GraphRelation.EXP_USA),
+            pipeline=self._experiments.incoming(id, GraphRelation.PIPE_USA),
+        )
 
     def delete(self, id: str) -> bool:
         if self._experiments.properties(id) is None:
             return False
-        self.save(GraphBatch([], [], replace_from=NodeKey(L.EXPERIMENTO, id)))  # its sections and chunks
-        return self._experiments.delete(id)  # and the node (with its EXP_USA; the JSON stay)
+        # Its documents, sections, chunks and their vectors (composition); the JSON stay (EXP_DE).
+        self.save(GraphBatch([], [], replace_from=NodeKey(L.EXPERIMENTO, id)))
+        return self._experiments.delete(id)  # and the node
 
 
 class GraphConfigStore:

@@ -183,6 +183,20 @@ def test_scenario_an_experiment_embeds_its_chunks_and_apply_makes_it_active(
     assert client.get(f"/experiments/{found['id']}").status_code == 404
 
 
+def test_an_experiment_a_pipeline_run_links_is_deleted_only_with_force(client: TestClient, fake_data: FakeData) -> None:
+    """Feature 055 part b: the pipeline rewrites its whole run, and a missing end would make it fail."""
+    chunked_document(fake_data, A, [["uno"]], experiment="c1")
+    body = {"chunking_experiment": "c1", "model": DEFAULT_MODEL}
+    id = wait(client, f"/experiments/{client.post('/experiments', json=body).json()['id']}")["id"]
+    fake_data.nodes[("PIPE_ITERACION", "it1")] = {}
+    fake_data.link("PIPE_USA", ("PIPE_ITERACION", "it1"), ("EXP_EMBEDDINGS", id))
+    answer = client.delete(f"/experiments/{id}")
+    assert answer.status_code == 409 and "it1" in answer.json()["detail"]
+    assert ("EXP_EMBEDDINGS", id) in fake_data.nodes
+    assert client.delete(f"/experiments/{id}?force=true").status_code == 204
+    assert ("EXP_EMBEDDINGS", id) not in fake_data.nodes
+
+
 def test_an_experiment_over_an_unknown_chunking_experiment_is_404(client: TestClient) -> None:
     assert client.post("/experiments", json={"chunking_experiment": "x", "model": DEFAULT_MODEL}).status_code == 404
 

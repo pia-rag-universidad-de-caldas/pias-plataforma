@@ -10,6 +10,7 @@ from chunking.models import (
     ChunkingError,
     ChunkingParameters,
     DocumentUse,
+    ExperimentDependents,
     ExperimentRecord,
     ExperimentRequest,
     GraphBatch,
@@ -53,6 +54,9 @@ class Store:
 
     def uses(self, experiment_id: str) -> list[DocumentUse]:
         return []
+
+    def dependents(self, id: str) -> ExperimentDependents:
+        return ExperimentDependents([], [])
 
     def missing(self, fingerprint: str, page: int | None, per_page: int | None) -> list[str]:
         return []
@@ -100,15 +104,19 @@ def test_a_document_is_recorded_with_its_sections_and_chunks_apart_from_the_offi
     store = Store(A)
     outcome = ExperimentRunner.run(store, Chunks(), "e1", request(A), ExperimentRunner.resolve(store, request(A)))
     [batch] = store.saved
-    use = next(link for link in batch.links if link.type is GraphRelation.EXP_USA)
-    assert (use.target.label, use.target.id, use.properties["chunks"], use.properties["tokens"]) == (
-        GraphLabel.JSON,
-        A,
-        2,
-        8,
-    )
-    assert {n.key.label for n in batch.nodes} == {GraphLabel.EXP_SECCION, GraphLabel.EXP_CHUNK}
-    assert batch.replace_from is None  # nothing official is touched
+    document = batch.nodes[0]
+    assert (document.key.label, document.key.id) == (GraphLabel.EXP_DOCUMENTO, f"e1:{A}")
+    assert (document.properties["sha256"], document.properties["chunks"], document.properties["tokens"]) == (A, 2, 8)
+    used = next(link for link in batch.links if link.type is GraphRelation.EXP_DE)
+    assert (used.source, used.target.label, used.target.id) == (document.key, GraphLabel.JSON, A)
+    owned = {(link.type, link.source.label) for link in batch.links if link.target.label is not GraphLabel.JSON}
+    assert owned == {
+        (GraphRelation.EXP_TIENE_DOCUMENTO, GraphLabel.EXPERIMENTO),
+        (GraphRelation.EXP_TIENE_SECCION, GraphLabel.EXP_DOCUMENTO),
+        (GraphRelation.EXP_TIENE_CHUNK, GraphLabel.EXP_SECCION),
+    }
+    assert {n.key.label for n in batch.nodes[1:]} == {GraphLabel.EXP_SECCION, GraphLabel.EXP_CHUNK}
+    assert batch.replace_from == document.key  # only what hung from its document: nothing official is touched
     assert (outcome.results.chunked, outcome.results.chunks, outcome.results.by_document[0].sha256) == (1, 2, A)
 
 
@@ -118,7 +126,8 @@ def test_a_document_that_fails_is_recorded_and_the_rest_goes_on() -> None:
     outcome = ExperimentRunner.run(store, Chunks(fail="bad"), "e1", request(A, B, C), resolution)
     assert outcome.error is None and outcome.progress.errors == 2
     assert [f.error for f in outcome.results.failures] == [UNPARSED, "bad", "bad"]
-    assert all(link.properties["estado"] == "error" for b in store.saved for link in b.links)
+    assert all(b.nodes[0].properties["estado"] == "error" for b in store.saved)
+    assert all(len(b.nodes) == 1 for b in store.saved)  # its EXP_DOCUMENTO, without sections
 
 
 def test_data_down_or_no_chunker_stops_it() -> None:
@@ -152,7 +161,7 @@ def test_a_resume_chunks_only_what_wasnt_chunked_and_counts_every_document() -> 
     resolution, kept = ExperimentRunner.pending(store, request(A, B, C), uses)
     assert (resolution.sha256s, resolution.unparsed, [u.sha256 for u in kept]) == ([B], [C], [A])
     outcome = ExperimentRunner.run(store, Chunks(), "e1", request(A, B, C), resolution, kept=kept)
-    assert [b.links[0].target.id for b in store.saved] == [B]  # A isn't chunked again
+    assert [b.nodes[0].properties["sha256"] for b in store.saved] == [B]  # A isn't chunked again
     assert (outcome.progress.files, outcome.progress.done, outcome.progress.chunks) == (2, 2, 4)
     assert (outcome.results.documents, outcome.results.chunked, outcome.results.chunks) == (3, 2, 4)
     assert outcome.results.tokens is not None and outcome.results.tokens.max == 5

@@ -5,19 +5,20 @@
     (:FACULTAD)-[:PERTENECE]->(:PROGRAMA)-[:HACE_PARTE]->(:ASIGNATURA)-[:PERTENECE]->(:PIAA)-[:ES]->(:JSON)
     (:JSON)-[:TIENE]->(:HALLAZGOS)
 
-Chunking experiments (feature 025), apart from the production graph:
+Chunking experiments (feature 025; their shape since feature 055 part b), apart from the production graph: one
+EXP_DOCUMENTO per experiment and document, with what the experiment did with it (estado, chunks, tokens...).
 
-    (:EXPERIMENTO)-[:EXP_USA]->(:JSON)                      (feature 043; before, to an EXP_DOCUMENTO)
-    (:EXPERIMENTO)-[:EXP_USA]->(:EXP_DOCUMENTO)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)
-    (:EXPERIMENTO)-[:EXP_GENERA]->(:EXP_SECCION)
-    (:EXPERIMENTO)-[:EXP_TIENE_PUNTUACION]->(:EXP_PUNTUACION)
+    (:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO {id: <experiment>:<sha256>})-[:EXP_DE]->(:JSON)
+    (:EXP_DOCUMENTO)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)
 
-Pipeline (feature 028), and the official JSON promoted from an experiment's conversion:
+What was there before (EXP_USA from an EXPERIMENTO, EXP_GENERA, EXP_PUNTUACION, (:JSON)-[:VIENE_DE]->(:EXP_DOCUMENTO))
+left the schema: `prueba-chunking migrate-experiments` (repository/experiment_migration.py) moves or removes it.
+
+Pipeline (feature 028):
 
     (:PIPE_CORRIDA)-[:PIPE_DE]->(:PIPELINE)
     (:PIPE_CORRIDA)-[:PIPE_TIENE_ITERACION]->(:PIPE_ITERACION)-[:PIPE_USA]->(:EXPERIMENTO)
     (:PIPE_CORRIDA)-[:PIPE_TIENE_EVENTO]->(:PIPE_EVENTO)
-    (:JSON)-[:VIENE_DE]->(:EXP_DOCUMENTO)
 
 Files and parsing (feature 042): ingesta publishes each chunkable file as a RAW; parsing links its JSON to it.
 
@@ -62,17 +63,14 @@ RELATIONSHIPS: tuple[RelationshipDefinition, ...] = (
     RelationshipDefinition(_T.PERTENECE, _L.ASIGNATURA, _L.PIAA),
     RelationshipDefinition(_T.ES, _L.PIAA, _L.JSON),
     RelationshipDefinition(_T.TIENE, _L.JSON, _L.HALLAZGOS),
-    RelationshipDefinition(_T.EXP_USA, _L.EXPERIMENTO, _L.EXP_DOCUMENTO),
-    RelationshipDefinition(_T.EXP_USA, _L.EXPERIMENTO, _L.JSON),  # feature 043: an experiment over a parsed document
+    RelationshipDefinition(_T.EXP_TIENE_DOCUMENTO, _L.EXPERIMENTO, _L.EXP_DOCUMENTO),  # feature 055 part b
+    RelationshipDefinition(_T.EXP_DE, _L.EXP_DOCUMENTO, _L.JSON),
     RelationshipDefinition(_T.EXP_TIENE_SECCION, _L.EXP_DOCUMENTO, _L.EXP_SECCION),
     RelationshipDefinition(_T.EXP_TIENE_CHUNK, _L.EXP_SECCION, _L.EXP_CHUNK),
-    RelationshipDefinition(_T.EXP_GENERA, _L.EXPERIMENTO, _L.EXP_SECCION),
-    RelationshipDefinition(_T.EXP_TIENE_PUNTUACION, _L.EXPERIMENTO, _L.EXP_PUNTUACION),
     RelationshipDefinition(_T.PIPE_DE, _L.PIPE_CORRIDA, _L.PIPELINE),
     RelationshipDefinition(_T.PIPE_TIENE_ITERACION, _L.PIPE_CORRIDA, _L.PIPE_ITERACION),
     RelationshipDefinition(_T.PIPE_USA, _L.PIPE_ITERACION, _L.EXPERIMENTO),
     RelationshipDefinition(_T.PIPE_TIENE_EVENTO, _L.PIPE_CORRIDA, _L.PIPE_EVENTO),
-    RelationshipDefinition(_T.VIENE_DE, _L.JSON, _L.EXP_DOCUMENTO),
     RelationshipDefinition(_T.VIENE_DE, _L.JSON, _L.RAW),
     RelationshipDefinition(_T.EXP_USA, _L.EXP_EMBEDDINGS, _L.EXPERIMENTO),  # feature 046
     RelationshipDefinition(_T.PIPE_USA, _L.PIPE_ITERACION, _L.EXP_EMBEDDINGS),
@@ -84,12 +82,13 @@ RELATIONSHIPS: tuple[RelationshipDefinition, ...] = (
 # Relationships that mean "is part of": a batch's `replace_from` deletes what hangs from a node through them. The
 # others are associations with nodes that other documents share (a NORMA, an ANTIPATRON, the FRAGMENTOS a CONSULTA
 # was answered with...) and are never followed, so those nodes stay; nothing is followed upwards either.
-# Experiments (025): from an EXPERIMENTO, EXP_GENERA → its sections → EXP_TIENE_CHUNK → their chunks, and
-# EXP_TIENE_PUNTUACION → its scores; never EXP_USA (its EXP_DOCUMENTO are shared by other experiments) nor
-# EXP_TIENE_SECCION (from a document it would reach the sections of every experiment).
+# Experiments (055 part b): from an EXPERIMENTO, EXP_TIENE_DOCUMENTO → its documents → EXP_TIENE_SECCION → their
+# sections → EXP_TIENE_CHUNK → their chunks (→ EXP_TIENE_VECTOR → their vectors); an EXP_DOCUMENTO belongs to one
+# experiment, so nothing of another one is reached. Never EXP_DE (the official JSON stays) nor EXP_USA (deleting an
+# embeddings experiment never deletes the chunking one).
 # Pipeline (028): from a PIPE_CORRIDA, its iterations and events; never PIPE_USA (the experiments stay) nor PIPE_DE,
-# and VIENE_DE (official JSON → its conversion, or → its RAW: feature 042) is never followed either: re-parsing a
-# document never deletes the file it came from.
+# and VIENE_DE (official JSON → its RAW: feature 042) is never followed either: re-parsing a document never deletes
+# the file it came from.
 # Vectors (055): EXP_TIENE_VECTOR (a chunk's vectors go with it) and EXP_GENERA_VECTOR (deleting an embeddings
 # experiment = replace_from its EXP_EMBEDDINGS, which takes only its EXP_EMBED).
 # A new relationship decides here, next to its definition, whether it is composition: the repository doesn't change.
@@ -100,9 +99,9 @@ COMPOSITION: frozenset[RelationshipType] = frozenset(
         _T.TIENE_FRAGMENTO,
         _T.TIENE,
         _T.GENERA,
-        _T.EXP_GENERA,
+        _T.EXP_TIENE_DOCUMENTO,
+        _T.EXP_TIENE_SECCION,
         _T.EXP_TIENE_CHUNK,
-        _T.EXP_TIENE_PUNTUACION,
         _T.PIPE_TIENE_ITERACION,
         _T.PIPE_TIENE_EVENTO,
         _T.EXP_TIENE_VECTOR,

@@ -104,8 +104,8 @@ def test_a_run_stored_as_running_was_interrupted_and_one_of_before_is_none() -> 
 
 
 def test_an_experiment_use_is_read_with_the_tokens_of_its_chunks() -> None:
-    [use] = ExperimentGraph.document("e1", A, CHUNKS, None, 0.5).links[:1]
-    read = to.use(A, as_read(use.properties))
+    [document] = ExperimentGraph.document("e1", A, CHUNKS, None, 0.5).nodes[:1]
+    read = to.use(A, as_read(document.properties))
     assert (read.chunked, read.chunks, read.tokens) == (True, 1, [2])
     assert to.use(A, {"estado": "error"}).tokens == []
 

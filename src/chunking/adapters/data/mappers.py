@@ -16,12 +16,12 @@ from chunking.models import (
     DocumentFailure,
     DocumentResult,
     DocumentUse,
+    ExperimentDocumentProperties,
     ExperimentProgress,
     ExperimentProperties,
     ExperimentRecord,
     ExperimentResults,
     ExperimentStatus,
-    ExperimentUseProperties,
     GraphBatch,
     JsonChunkingProperties,
     NodeKey,
@@ -288,8 +288,9 @@ def run(id: str, raw: Mapping[str, Json]) -> ChunkingRun | None:
 
 
 def use(sha256: str, raw: Mapping[str, Json]) -> DocumentUse:
-    """An EXP_USA: what an experiment did with one document."""
-    p = stored(raw, ExperimentUseProperties)
+    """An EXP_DOCUMENTO (feature 055 part b): what an experiment did with one document. `sha256`: the one its id
+    says, if it has none."""
+    p = stored(raw, ExperimentDocumentProperties)
     tokens = p["tokens_por_chunk"]
     return DocumentUse(
         sha256=text(p["sha256"]) or sha256,

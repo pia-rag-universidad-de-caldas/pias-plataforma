@@ -20,6 +20,7 @@ from chunking.models import (
     ChunkingRun,
     ConfigOrigin,
     DocumentUse,
+    ExperimentDependents,
     ExperimentProgress,
     ExperimentRecord,
     ExperimentRequest,
@@ -65,6 +66,7 @@ class Store:
         self.config: ActiveConfig | None = None
         self.stored_runs: dict[str, ChunkingRun] = {}
         self.missing_asked: tuple[str, int | None, int | None] | None = None
+        self.depending: dict[str, ExperimentDependents] = {}
 
     def document(self, sha256: str) -> ParsedDocument | None:
         return ParsedDocument(sha256, "parseado", "p", "stored") if sha256 == A else None
@@ -83,6 +85,9 @@ class Store:
 
     def uses(self, experiment_id: str) -> list[DocumentUse]:
         return [DocumentUse(A, False, 0, [])]
+
+    def dependents(self, id: str) -> ExperimentDependents:
+        return self.depending.get(id, ExperimentDependents([], []))
 
     def missing(self, fingerprint: str, page: int | None, per_page: int | None) -> list[str]:
         self.missing_asked = (fingerprint, page, per_page)
@@ -203,6 +208,27 @@ def test_an_experiment_says_what_it_chunked(client: TestClient) -> None:
     body = client.get("/experiments/done").json()
     assert (body["status"], body["chunked"]) == ("finished", [])
     assert client.get("/experiments/nope").status_code == 404
+
+
+def test_an_experiment_without_dependents_is_deleted(client: TestClient, store: Store) -> None:
+    assert client.delete("/experiments/done").status_code == 204 and "done" not in store.records
+    assert client.delete("/experiments/done").status_code == 404
+
+
+def test_an_experiment_an_embeddings_one_uses_is_409_even_with_force(client: TestClient, store: Store) -> None:
+    """Feature 055 part b: its EXP_EMBEDDINGS would point at nothing; that one is deleted first, in embeddings."""
+    store.depending["done"] = ExperimentDependents(["emb1"], ["it1"])
+    for path in ("/experiments/done", "/experiments/done?force=true"):
+        answer = client.delete(path)
+        assert answer.status_code == 409 and "emb1" in answer.json()["detail"]
+    assert "done" in store.records
+
+
+def test_an_experiment_a_pipeline_run_links_is_deleted_only_with_force(client: TestClient, store: Store) -> None:
+    store.depending["done"] = ExperimentDependents([], ["it1"])
+    answer = client.delete("/experiments/done")
+    assert answer.status_code == 409 and "it1" in answer.json()["detail"] and "done" in store.records
+    assert client.delete("/experiments/done?force=true").status_code == 204 and "done" not in store.records
 
 
 def test_an_unfinished_experiment_cant_be_applied(client: TestClient) -> None:

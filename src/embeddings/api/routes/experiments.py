@@ -3,10 +3,12 @@ embeds the chunks (EXP_CHUNK) of a finished chunking experiment with a model and
 official vectors; the pipeline's laboratory scores the pair (chunking + embeddings). Its record is an EXP_EMBEDDINGS
 node, linked to the chunking experiment (EXP_USA)."""
 
+import logging
 from dataclasses import replace
+from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from common.clock import now
 from embeddings.adapters import MISSING, HttpSession
@@ -30,6 +32,7 @@ from embeddings.models import (
 )
 
 router = APIRouter(prefix="/experiments", tags=["experiments"])
+LOG = logging.getLogger(__name__)
 EXPERIMENT = RunKind.EXPERIMENT
 NOT_FOUND = error(404, "no experiment (or chunking experiment) with that id")
 
@@ -126,14 +129,32 @@ def read_experiment(registry: Registry, stored: StoredRuns, id: str) -> Embeddin
 @router.delete(
     "/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=DOWN | NOT_FOUND | error(409, "it is running"),
+    responses=DOWN | NOT_FOUND | error(409, "it is running, or (without force) a pipeline run links it"),
 )
-def delete_experiment(registry: Registry, queue: Queue, vectors: Vectors, stored: StoredRuns, id: str) -> None:
+def delete_experiment(
+    registry: Registry,
+    queue: Queue,
+    vectors: Vectors,
+    stored: StoredRuns,
+    id: str,
+    force: Annotated[
+        bool, Query(description="delete it even if a pipeline run links it (that run can't be saved again afterwards)")
+    ] = False,
+) -> None:
     """Deletes the experiment and its vectors (its EXP_EMBED, feature 055: never another experiment's); the chunks and
-    their text stay. One in line leaves the line."""
+    their text stay. One in line leaves the line. 409 if, without `force`, a pipeline run links it (PIPE_USA)."""
     _found(registry, stored, id)
     if queue.active == id:
         raise HTTPException(status.HTTP_409_CONFLICT, "the experiment is running")
+    linked = stored.linked_by(id)
+    if linked and not force:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"the pipeline iterations {', '.join(linked)} link it: with force=true it is deleted anyway and those "
+            "runs can't be saved again",
+        )
+    if linked:
+        LOG.warning("embeddings experiment %s deleted with force: the pipeline iterations %s lose it", id, linked)
     queue.cancel(id)
     vectors.save(ExperimentRunner.cleared(id))  # before its record: replace_from needs the EXP_EMBEDDINGS
     stored.delete(EXPERIMENT, id)

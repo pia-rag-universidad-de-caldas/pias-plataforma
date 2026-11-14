@@ -27,12 +27,13 @@ class Label(StrEnum):
     PROGRAMA = "PROGRAMA"
     ASIGNATURA = "ASIGNATURA"
     PIAA = "PIAA"
-    # Chunking experiments (feature 025): their own labels, apart from the production graph above.
+    # Chunking experiments (feature 025): their own labels, apart from the production graph above. Since feature 055
+    # (part b), an EXP_DOCUMENTO is what one experiment did with one document (EXPERIMENTO → EXP_DOCUMENTO →
+    # EXP_SECCION → EXP_CHUNK); the EXP_PUNTUACION of before feature 043 are gone (`migrate-experiments`).
     EXPERIMENTO = "EXPERIMENTO"
     EXP_DOCUMENTO = "EXP_DOCUMENTO"
     EXP_SECCION = "EXP_SECCION"
     EXP_CHUNK = "EXP_CHUNK"
-    EXP_PUNTUACION = "EXP_PUNTUACION"
     # Runs of the official chunking (features 041 and 045): the record of each POST /chunking/runs, so that it outlives
     # the server and can be resumed.
     CORRIDA_CHUNKING = "CORRIDA_CHUNKING"
@@ -69,13 +70,14 @@ class RelationshipType(StrEnum):
     HACE_PARTE = "HACE_PARTE"
     ES = "ES"
     TIENE = "TIENE"
-    # Chunking experiments (feature 025).
+    # Chunking experiments (feature 025; 055 part b: EXP_TIENE_DOCUMENTO and EXP_DE take the place of EXP_GENERA and of
+    # the EXP_USA towards a JSON; EXP_USA stays for EXP_EMBEDDINGS → EXPERIMENTO).
     EXP_USA = "EXP_USA"
+    EXP_TIENE_DOCUMENTO = "EXP_TIENE_DOCUMENTO"
+    EXP_DE = "EXP_DE"
     EXP_TIENE_SECCION = "EXP_TIENE_SECCION"
     EXP_TIENE_CHUNK = "EXP_TIENE_CHUNK"
-    EXP_GENERA = "EXP_GENERA"
-    EXP_TIENE_PUNTUACION = "EXP_TIENE_PUNTUACION"
-    # Pipeline (feature 028) and the official JSON's link to the conversion it was promoted from.
+    # Pipeline (feature 028), and VIENE_DE: an official JSON's link to its RAW (feature 042).
     PIPE_DE = "PIPE_DE"
     PIPE_TIENE_ITERACION = "PIPE_TIENE_ITERACION"
     PIPE_USA = "PIPE_USA"

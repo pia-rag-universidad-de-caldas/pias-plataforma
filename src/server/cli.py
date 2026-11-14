@@ -10,6 +10,8 @@
                                                       # answer and its sources (--k, --chat, --url, --sources)
     uv run prueba-chunking migrate-vectors            # once (feature 055): the vectors to their per-model shape
                                                       # (--simulate only counts)
+    uv run prueba-chunking migrate-experiments        # once (feature 055 part b): the chunking experiments to their
+                                                      # shape with an EXP_DOCUMENTO per document (--simulate)
 
 The ingestion runs from the API (POST /ingesta/runs, also from the console). The Neo4j password is read from the
 NEO4J_PASSWORD environment variable; if missing and there is a console, it is prompted for without echo. Without a
@@ -44,7 +46,7 @@ Command = Callable[[argparse.Namespace], int]
 type Subcommands = argparse._SubParsersAction[argparse.ArgumentParser]
 
 DB_HELP = "URL of the memory database (sqlite:///path, postgresql+psycopg://...); replaces --memory"
-COMMANDS = frozenset({"console", "serve", "ask", "migrate-vectors", "-h", "--help"})
+COMMANDS = frozenset({"console", "serve", "ask", "migrate-vectors", "migrate-experiments", "-h", "--help"})
 INGESTA_OPTIONS = ("base", "ingest", "memory", "db")  # serve options the console passes on to the server it starts
 GPU_VARIABLE = "OLLAMA_GPU"
 

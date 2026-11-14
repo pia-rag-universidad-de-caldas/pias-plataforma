@@ -95,6 +95,21 @@ class DataClient(BaseHttpClient):
             and isinstance(r.get("target"), Mapping)
         ]
 
+    def incoming(self, label: GraphLabel, id: str, type: GraphRelation) -> list[str]:
+        """The ids of the nodes the relationships of `type` that come into the node leave from; [] if there is no node
+        (feature 055 part b: what depends on an experiment)."""
+        found = self._get(f"/nodes/{label.value}/{segment(id)}/relationships") or []
+        return [
+            str(r["source"]["id"])
+            for r in found
+            if isinstance(r, Mapping)
+            and r.get("type") == type.value
+            and isinstance(r.get("target"), Mapping)
+            and r["target"].get("label") == label.value
+            and r["target"].get("id") == id
+            and isinstance(r.get("source"), Mapping)
+        ]
+
     def missing(self, property: str, page: int | None, per_page: int | None) -> list[str]:
         """GET /progress/embeddings?list=missing: one page, or (page None) every page."""
         size = per_page or MAX_PER_PAGE

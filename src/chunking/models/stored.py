@@ -71,8 +71,8 @@ class ChunkProperties(TypedDict):
     tokens: int
 
 
-# Experiments (feature 043): (:EXPERIMENTO)-[:EXP_USA]->(:JSON),
-# (:EXPERIMENTO)-[:EXP_GENERA]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)
+# Experiments (features 043 and 055 part b): (:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO)-[:EXP_DE]->(:JSON),
+# (:EXP_DOCUMENTO)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)
 
 
 class ExperimentProperties(TypedDict, total=False):
@@ -92,8 +92,9 @@ class ExperimentProperties(TypedDict, total=False):
     error: str | None
 
 
-class ExperimentUseProperties(TypedDict):
-    """The EXP_USA relationship (EXPERIMENTO → JSON): what the experiment did with the document."""
+class ExperimentDocumentProperties(TypedDict):
+    """An EXP_DOCUMENTO (feature 055 part b; before, the EXP_USA relationship EXPERIMENTO → JSON): what the experiment
+    did with the document."""
 
     sha256: str
     estado: str  # fragmentado or error

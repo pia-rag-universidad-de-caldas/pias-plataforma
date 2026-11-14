@@ -51,9 +51,8 @@ class FakeData:
             return httpx.Response(422, json={"detail": "a relationship end doesn't exist"})
         self.batches.append(body)
         root = body.get("replace_from")
-        if root:  # only the composition embeddings uses (feature 055): an experiment's EXP_EMBED
-            owner = (root["label"], root["id"])
-            gone = {(t[3], t[4]) for t in self.links if t[0] == "EXP_GENERA_VECTOR" and (t[1], t[2]) == owner}
+        if root:  # only the composition of the experiments (feature 055): what hangs from an experiment
+            gone = self._descendants((root["label"], root["id"]))
             for key in gone:
                 self.nodes.pop(key, None)
             self.links = {t for t in self.links if (t[1], t[2]) not in gone and (t[3], t[4]) not in gone}
@@ -68,6 +67,22 @@ class FakeData:
             source, target = r["source"], r["target"]
             self.links.add((r["type"], source["label"], source["id"], target["label"], target["id"]))
         return httpx.Response(200, json={"created": len(nodes)})
+
+    COMPOSITION = frozenset(
+        {"EXP_TIENE_DOCUMENTO", "EXP_TIENE_SECCION", "EXP_TIENE_CHUNK", "EXP_TIENE_VECTOR", "EXP_GENERA_VECTOR"}
+    )
+
+    def _descendants(self, owner: tuple[str, str]) -> set[tuple[str, str]]:
+        found: set[tuple[str, str]] = set()
+        frontier = [owner]
+        while frontier:
+            current = frontier.pop()
+            for t in self.links:
+                child = (t[3], t[4])
+                if t[0] in self.COMPOSITION and (t[1], t[2]) == current and child not in found:
+                    found.add(child)
+                    frontier.append(child)
+        return found
 
     def link(self, type: str, source: tuple[str, str], target: tuple[str, str]) -> None:
         self.links.add((type, source[0], source[1], target[0], target[1]))
@@ -280,6 +295,7 @@ def chunked_document(
     """Puts in `data` what chunking leaves: JSON → SECCION → FRAGMENTOS or, with `experiment`, EXPERIMENTO →
     EXP_SECCION → EXP_CHUNK, with these texts per section (stored out of order: the source orders them). The ids of
     the chunks, in order."""
+    root: tuple[str, str]
     if experiment is None:
         data.nodes[("JSON", sha256)] = {"estado": "parseado", "estado_chunking": state, "documento": "big"}
         root, labels, relations, prefix = (
@@ -290,8 +306,11 @@ def chunked_document(
         )
     else:
         data.nodes.setdefault(("EXPERIMENTO", experiment), {"estado": "finished"})
-        root, labels = ("EXPERIMENTO", experiment), ("EXP_SECCION", "EXP_CHUNK")
-        relations, prefix = ("EXP_GENERA", "EXP_TIENE_CHUNK"), f"{experiment}:{sha256}"
+        root = ("EXP_DOCUMENTO", f"{experiment}:{sha256}")  # feature 055 part b
+        data.nodes[root] = {"sha256": sha256, "estado": "fragmentado"}
+        data.link("EXP_TIENE_DOCUMENTO", ("EXPERIMENTO", experiment), root)
+        labels = ("EXP_SECCION", "EXP_CHUNK")
+        relations, prefix = ("EXP_TIENE_SECCION", "EXP_TIENE_CHUNK"), f"{experiment}:{sha256}"
     starts = [sum(len(t) for t in sections[:order]) for order in range(len(sections))]
     for order in reversed(range(len(sections))):
         section = (labels[0], f"{prefix}:s{order}")

@@ -115,9 +115,8 @@ def test_a_batch_counts_by_mode_and_replaces_only_through_composition() -> None:
     assert "DETACH DELETE" in cypher and parameters["id"] == "d"
     followed = parameters["types"]
     assert isinstance(followed, list)
-    assert {"ES", "TIENE_SECCION", "TIENE_FRAGMENTO", "EXP_GENERA", "EXP_TIENE_CHUNK", "PIPE_TIENE_EVENTO"} <= set(
-        followed
-    )
-    # Shared nodes are never deleted: conversions used by other experiments, the experiments a pipeline used, the
-    # pipeline template and the conversion an official JSON came from.
-    assert not {"EXP_USA", "EXP_TIENE_SECCION", "PIPE_USA", "PIPE_DE", "VIENE_DE", "SOBRE", "EN"} & set(followed)
+    owned = {"ES", "TIENE_SECCION", "TIENE_FRAGMENTO", "EXP_TIENE_DOCUMENTO", "EXP_TIENE_SECCION", "EXP_TIENE_CHUNK"}
+    assert owned | {"PIPE_TIENE_EVENTO"} <= set(followed)
+    # Shared nodes are never deleted: the official JSON an experiment used (EXP_DE), the chunking experiment of an
+    # embeddings one (EXP_USA), the experiments a pipeline used, the pipeline template and the RAW of a JSON.
+    assert not {"EXP_USA", "EXP_DE", "PIPE_USA", "PIPE_DE", "VIENE_DE", "SOBRE", "EN"} & set(followed)

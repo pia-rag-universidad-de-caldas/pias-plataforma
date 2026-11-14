@@ -23,11 +23,11 @@ router = APIRouter(tags=["batch"])
     },
 )
 def write_batch(repository: Repository, batch: Batch) -> BatchResult:
-    """Deletes the descendants of `replace_from` (through ES, TIENE_SECCION, TIENE_FRAGMENTO, TIENE, GENERA, EXP_GENERA,
-    EXP_TIENE_CHUNK, EXP_TIENE_PUNTUACION, PIPE_TIENE_ITERACION and PIPE_TIENE_EVENTO; never the node itself nor what
-    is above it), then merges every node by id (`mode: "replace"` replaces its properties, `"ensure"` only creates it
-    if missing and never touches an existing one, `"merge"` sets the ones sent and keeps the others) and every
-    relationship (its properties are replaced)."""
+    """Deletes the descendants of `replace_from` (through ES, TIENE_SECCION, TIENE_FRAGMENTO, TIENE, GENERA,
+    EXP_TIENE_DOCUMENTO, EXP_TIENE_SECCION, EXP_TIENE_CHUNK, EXP_TIENE_VECTOR, EXP_GENERA_VECTOR, PIPE_TIENE_ITERACION
+    and PIPE_TIENE_EVENTO; never the node itself nor what is above it), then merges every node by id (`mode:
+    "replace"` replaces its properties, `"ensure"` only creates it if missing and never touches an existing one,
+    `"merge"` sets the ones sent and keeps the others) and every relationship (its properties are replaced)."""
     relationships = [Relationship(r.type, r.source, r.target, r.properties) for r in batch.relationships]
     problems = batch_problems(batch.nodes, relationships)
     if problems:

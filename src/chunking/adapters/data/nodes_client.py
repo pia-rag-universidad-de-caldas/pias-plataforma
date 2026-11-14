@@ -51,13 +51,27 @@ class GraphNodesClient(BaseHttpClient):
         """The properties of the node, or None if there is none."""
         return properties(self.get(id))
 
+    def _relationships(self, id: str) -> list[Mapping[str, Json]]:
+        relationships = self._get(f"/{segment(id)}/relationships") or []
+        return [r for r in relationships if isinstance(r, Mapping)] if isinstance(relationships, list) else []
+
     def outgoing(self, id: str, type: GraphRelation) -> list[tuple[str, Mapping[str, Json]]]:
         """(target id, relationship properties) of the relationships of `type` that leave the node."""
-        relationships = self._get(f"/{segment(id)}/relationships") or []
         return [
             (str(r["target"]["id"]), r.get("properties") or {})
-            for r in relationships
-            if isinstance(r, Mapping) and r.get("type") == type.value and r.get("source", {}).get("id") == id
+            for r in self._relationships(id)
+            if r.get("type") == type.value and r.get("source", {}).get("id") == id
+        ]
+
+    def incoming(self, id: str, type: GraphRelation) -> list[str]:
+        """The ids of the nodes the relationships of `type` that come into the node leave from; [] if there is no
+        node (feature 055 part b: what depends on an experiment)."""
+        return [
+            str(r["source"]["id"])
+            for r in self._relationships(id)
+            if r.get("type") == type.value
+            and r.get("target", {}).get("label") == self.label.value
+            and r.get("target", {}).get("id") == id
         ]
 
     def delete(self, id: str) -> bool:

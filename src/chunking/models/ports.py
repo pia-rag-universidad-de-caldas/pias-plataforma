@@ -10,7 +10,7 @@ from typing import Protocol
 
 from .batch import GraphBatch
 from .concepts import ActiveConfig, Chunk, ChunkingParameters, ParsedDocument
-from .queries import DocumentUse, ExperimentRecord
+from .queries import DocumentUse, ExperimentDependents, ExperimentRecord
 from .results import ChunkingRun
 
 
@@ -84,15 +84,21 @@ class ExperimentStore(DocumentStore, MissingDocuments, Protocol):
         ...
 
     def documents(self, experiment_id: str) -> list[str]:
-        """The sha256s of the documents an experiment used (its EXP_USA), in order."""
+        """The sha256s of the documents an experiment used (its EXP_DOCUMENTO), in order."""
         ...
 
     def uses(self, experiment_id: str) -> list[DocumentUse]:
-        """What the experiment did with each document it got to (its EXP_USA)."""
+        """What the experiment did with each document it got to (its EXP_DOCUMENTO)."""
+        ...
+
+    def dependents(self, id: str) -> ExperimentDependents:
+        """The embeddings experiments and pipeline iterations that use the experiment (none if there is no such
+        experiment)."""
         ...
 
     def delete(self, id: str) -> bool:
-        """Deletes the experiment, its sections and chunks (never the JSON); False if there was none."""
+        """Deletes the experiment, its documents, sections, chunks and their vectors (never the JSON); False if there
+        was none."""
         ...
 
     def chunked_with(self) -> list[ChunkingParameters | None]:

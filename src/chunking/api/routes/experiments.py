@@ -1,13 +1,15 @@
 """Chunking experiments (features 043 and 045): POST/GET /experiments, GET/DELETE /experiments/{id},
 POST /experiments/{id}/apply and POST /experiments/{id}/resume. The record lives in the graph (experiment labels),
 read and written through data over HTTP; the official chunks are never touched here. What an experiment chunked is
-read in data (EXP_SECCION/EXP_CHUNK)."""
+read in data (EXP_DOCUMENTO/EXP_SECCION/EXP_CHUNK)."""
 
 import json
+import logging
 from collections.abc import Iterable
+from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import JsonValue
 
 from chunking.adapters.docling_chunkers import MISSING
@@ -39,6 +41,7 @@ from common.api import Error
 from common.clock import now
 
 router = APIRouter(prefix="/experiments", tags=["experiments"])
+LOG = logging.getLogger(__name__)
 UNPARSED_ONLY = "none of the documents is parsed: parse them first (POST /parsing/runs)"
 
 
@@ -107,9 +110,10 @@ def start_experiment(
     response: Response,
 ) -> ExperimentStarted:
     """Chunks the given parsed documents (`sha256s`, or those of `from_experiment`) with a configuration, apart from the
-    official chunks: (:EXPERIMENTO)-[:EXP_USA]->(:JSON), (:EXPERIMENTO)-[:EXP_GENERA]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]
-    ->(:EXP_CHUNK). Puts it in line and answers at once (202, `queued` if something else runs). A sha256 without a parse
-    is `sin_parseo` and doesn't enter. With `simulate`, only which would enter (200, nothing stored)."""
+    official chunks: (:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO)-[:EXP_DE]->(:JSON),
+    (:EXP_DOCUMENTO)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK). Puts it in line and
+    answers at once (202, `queued` if something else runs). A sha256 without a parse is `sin_parseo` and doesn't
+    enter. With `simulate`, only which would enter (200, nothing stored)."""
     if queue.full and not new.simulate:
         raise HTTPException(status.HTTP_409_CONFLICT, LINE_FULL)
     request = experiment_request(new, chunker.version() or "")
@@ -180,12 +184,44 @@ def read_experiment(store: Store, experiments: Experiments, id: str) -> Experime
 @router.delete(
     "/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=NOT_FOUND | DOWN | {409: {"model": Error, "description": "it is running"}},
+    responses=NOT_FOUND
+    | DOWN
+    | {
+        409: {
+            "model": Error,
+            "description": "it is running, an embeddings experiment uses it, or (without force) a pipeline run "
+            "links it",
+        }
+    },
 )
-def delete_experiment(store: Store, experiments: Experiments, id: str) -> None:
-    """Deletes the experiment, its sections and chunks; the JSON stay. One in line leaves the line."""
+def delete_experiment(
+    store: Store,
+    experiments: Experiments,
+    id: str,
+    force: Annotated[
+        bool, Query(description="delete it even if a pipeline run links it (that run can't be saved again afterwards)")
+    ] = False,
+) -> None:
+    """Deletes the experiment, its documents, sections, chunks and their vectors; the JSON stay. One in line leaves
+    the line. 409 if an embeddings experiment uses its chunks (delete that one first: DELETE
+    /embeddings/experiments/{id}) or, without `force`, if a pipeline run links it (PIPE_USA)."""
     if experiments.active == id:
         raise HTTPException(status.HTTP_409_CONFLICT, "the experiment is running")
+    dependents = store.dependents(id)
+    if dependents.embeddings:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"the embeddings experiments {', '.join(dependents.embeddings)} use its chunks: delete them first "
+            "(DELETE /embeddings/experiments/{id})",
+        )
+    if dependents.pipeline and not force:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"the pipeline iterations {', '.join(dependents.pipeline)} link it: with force=true it is deleted anyway "
+            "and those runs can't be saved again",
+        )
+    if dependents.pipeline:
+        LOG.warning("experiment %s deleted with force: the pipeline iterations %s lose it", id, dependents.pipeline)
     experiments.cancel(id)
     if not store.delete(id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no experiment with id {id!r}")

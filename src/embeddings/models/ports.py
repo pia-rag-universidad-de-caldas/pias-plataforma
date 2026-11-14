@@ -89,6 +89,10 @@ class RunStore(Protocol):
         """An experiment's link to the chunking experiment whose chunks it embeds (EXP_USA)."""
         ...
 
+    def linked_by(self, id: str) -> list[str]:
+        """The pipeline iterations that link the experiment (PIPE_USA, feature 055 part b); [] if there is none."""
+        ...
+
     def details(self, kind: RunKind) -> list[str]:
         """Every stored one of that kind, as its JSON."""
         ...

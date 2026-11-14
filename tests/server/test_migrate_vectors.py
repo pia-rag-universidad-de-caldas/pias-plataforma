@@ -64,3 +64,18 @@ def test_without_a_password_it_says_so(monkeypatch: pytest.MonkeyPatch, capsys: 
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     assert migrate.migrate_vectors(create_parser().parse_args(["migrate-vectors"])) == 2
     assert "NEO4J_PASSWORD" in capsys.readouterr().err
+
+
+def test_the_experiments_have_their_own_command() -> None:
+    """Feature 055 part b: migrate-experiments, with the same options."""
+    args: argparse.Namespace = create_parser().parse_args(["migrate-experiments", "--simulate"])
+    assert args.simulate and args.function is migrate.migrate_experiments
+
+
+def test_migrating_the_experiments_without_a_password_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("NEO4J_PASSWORD", raising=False)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert migrate.migrate_experiments(create_parser().parse_args(["migrate-experiments"])) == 2
+    assert "NEO4J_PASSWORD" in capsys.readouterr().err

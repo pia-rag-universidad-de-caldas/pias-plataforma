@@ -12,8 +12,30 @@ from data.schema import COMPOSITION, RELATIONSHIPS, batch_problems
 
 def test_every_composition_relationship_is_in_the_schema_and_shared_ones_are_not_composition() -> None:
     assert {d.type for d in RELATIONSHIPS} >= COMPOSITION
-    shared = {RelationshipType.EXP_USA, RelationshipType.EXP_TIENE_SECCION, RelationshipType.PIPE_USA}
+    shared = {RelationshipType.EXP_USA, RelationshipType.EXP_DE, RelationshipType.PIPE_USA}
     assert not shared & COMPOSITION
+
+
+def test_an_experiment_owns_its_documents_sections_chunks_and_vectors() -> None:
+    """Feature 055 part b: replace_from an EXPERIMENTO goes down to its EXP_EMBED, and never up to the JSON."""
+    T = RelationshipType
+    owned = {T.EXP_TIENE_DOCUMENTO, T.EXP_TIENE_SECCION, T.EXP_TIENE_CHUNK, T.EXP_TIENE_VECTOR}
+    assert owned <= COMPOSITION
+    experiment, document = NodeRef(Label.EXPERIMENTO, "e"), NodeRef(Label.EXP_DOCUMENTO, "e:d")
+    nodes = [BatchNode(Label.EXPERIMENTO, "e", {}), BatchNode(Label.EXP_DOCUMENTO, "e:d", {})]
+    links = [
+        Relationship(T.EXP_TIENE_DOCUMENTO, experiment, document, {}),
+        Relationship(T.EXP_DE, document, NodeRef(Label.JSON, "d"), {}),
+    ]
+    assert batch_problems(nodes, links) == []
+
+
+def test_the_shapes_of_before_feature_055b_leave_the_schema() -> None:
+    nodes = [BatchNode(Label.EXPERIMENTO, "e", {}), BatchNode(Label.JSON, "d", {})]
+    old = Relationship(RelationshipType.EXP_USA, NodeRef(Label.EXPERIMENTO, "e"), NodeRef(Label.JSON, "d"), {})
+    assert batch_problems(nodes, [old]) != []
+    assert not {"EXP_GENERA", "EXP_TIENE_PUNTUACION"} & {t.value for t in RelationshipType}
+    assert "EXP_PUNTUACION" not in {label.value for label in Label}
 
 
 def test_a_json_comes_from_its_raw_and_reparsing_never_deletes_it() -> None:

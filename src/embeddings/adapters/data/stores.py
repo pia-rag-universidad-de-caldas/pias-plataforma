@@ -80,13 +80,16 @@ class HttpChunkSource:
         return None if raw is None else to.text(raw, "estado") or "unknown"
 
     def experiment_chunks(self, experiment: str) -> dict[str, list[EmbeddableChunk]]:
+        """EXPERIMENTO → EXP_DOCUMENTO → EXP_SECCION → EXP_CHUNK (feature 055 part b): one more request per document
+        than JSON → SECCION → FRAGMENTOS."""
         by_document: dict[str, list[Ordered]] = {}
-        for section in self._data.outgoing(L.EXPERIMENTO, experiment, R.EXP_GENERA):
-            raw = self._data.node(L.EXP_SECCION, section)
-            sha256 = None if raw is None else to.text(raw, "sha256")
-            if raw is not None and sha256:
-                found = self._chunks(section, _order(raw, "orden"), L.EXP_SECCION, L.EXP_CHUNK)
-                by_document.setdefault(sha256, []).extend(found)
+        for document in self._data.outgoing(L.EXPERIMENTO, experiment, R.EXP_TIENE_DOCUMENTO):
+            for section in self._data.outgoing(L.EXP_DOCUMENTO, document, R.EXP_TIENE_SECCION):
+                raw = self._data.node(L.EXP_SECCION, section)
+                sha256 = None if raw is None else to.text(raw, "sha256")
+                if raw is not None and sha256:
+                    found = self._chunks(section, _order(raw, "orden"), L.EXP_SECCION, L.EXP_CHUNK)
+                    by_document.setdefault(sha256, []).extend(found)
         return {
             sha256: [c for _, _, c in sorted(found, key=lambda item: item[:2])]
             for sha256, found in sorted(by_document.items())
@@ -158,6 +161,9 @@ class GraphRunStore:
     def link(self, id: str, chunking_experiment: str) -> None:
         link = GraphLink(R.EXP_USA, NodeKey(L.EXP_EMBEDDINGS, id), NodeKey(L.EXPERIMENTO, chunking_experiment))
         self._data.save(GraphBatch([], [link]))
+
+    def linked_by(self, id: str) -> list[str]:
+        return self._data.incoming(L.EXP_EMBEDDINGS, id, R.PIPE_USA)
 
     def details(self, kind: RunKind) -> list[str]:
         found = (to.text(raw, "detalle") for _, raw in self._data.nodes(_RECORD[kind]))

@@ -74,3 +74,18 @@ def test_a_socket_on_another_host_is_refused(tmp_path: Path) -> None:
 def test_the_socket_accepts_a_client_without_origin(tmp_path: Path) -> None:
     with server(tmp_path).websocket_connect("/ingesta/processes/ws", headers=LOCAL) as socket:
         assert "counts" in socket.receive_json()
+
+
+def test_the_root_goes_to_the_web_front(tmp_path: Path) -> None:
+    answer = server(tmp_path).get("/", follow_redirects=False)
+    assert answer.headers["location"] == "/web/"
+
+
+def test_the_web_front_is_served(tmp_path: Path) -> None:
+    answer = server(tmp_path).get("/web/")
+    assert "Consultas PIAA" in answer.text
+
+
+def test_a_script_of_the_front_is_javascript(tmp_path: Path) -> None:
+    answer = server(tmp_path).get("/web/src/api.js")
+    assert "javascript" in answer.headers["content-type"]

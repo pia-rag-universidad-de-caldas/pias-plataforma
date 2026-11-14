@@ -10,6 +10,8 @@ from dataclasses import replace
 from importlib.metadata import version
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from chunking.api import ApiSettings as ChunkingSettings
 from chunking.api import create_app as chunking_app
@@ -30,7 +32,7 @@ from data.api import create_app as data_app
 from data.models import GraphAdapter, GraphError
 from embeddings.api import ApiSettings as EmbeddingsSettings
 from embeddings.api import create_app as embeddings_app
-from ingesta.adapters import SQLORMAdapter
+from ingesta.adapters import SQLORMAdapter, project_path
 from ingesta.api import create_app as ingesta_app
 from ingesta.models import MemoryStoreError
 from ingesta.tables import TABLES
@@ -58,6 +60,8 @@ EMBEDDINGS = EMBEDDINGS_PATH
 LLM = LLM_PATH
 CONSULTAS = CONSULTAS_PATH
 MODULE_PREFIXES = (INGESTA, DATA, PARSING, CHUNKING, EMBEDDINGS, LLM, CONSULTAS, PIPELINE)  # what the server mounts
+WEB = "/web"  # the web front (feature 052): static files, same origin as the API (no CORS, /processes/ws accepts it)
+WEB_FOLDER = project_path("web")  # in the project, outside src/: no module imports it
 
 
 def _ingesta_status(memory: str) -> ModuleStatus:
@@ -144,6 +148,13 @@ def create_app(settings: ServerSettings, graph: GraphAdapter | None = None) -> F
     app.mount(LLM, llm)
     app.mount(PIPELINE, pipeline)
     app.mount(CONSULTAS, consultas)
+    # Without the folder (an installed package), /web is a 404 and nothing else changes.
+    app.mount(WEB, StaticFiles(directory=WEB_FOLDER, html=True, check_dir=False), name="web")
+
+    @app.get("/", include_in_schema=False)
+    def front() -> RedirectResponse:
+        return RedirectResponse(f"{WEB}/")
+
     app.add_middleware(BodyLimit, limit=settings.max_body_bytes)
     app.add_middleware(HostGuard, hosts=settings.trusted_hosts)  # added last: it runs first
     return app

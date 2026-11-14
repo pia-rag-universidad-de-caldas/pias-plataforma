@@ -59,6 +59,10 @@ GET {{chunking}}/runs
 ### runs · sacar de la fila una que espera (409 si ya corre o terminó)
 DELETE {{chunking}}/runs/{{run.response.body.id}}
 
+### runs · cancelar (056): en la fila, sale; la que corre termina el documento actual y queda interrupted, con lo
+# chunkeado guardado. 409 si ya terminó. Después, POST .../resume sigue con su lista
+POST {{chunking}}/runs/{{run.response.body.id}}/cancel
+
 # Una sola vez tras la feature 045, en el navegador de Neo4j: borrar los registros viejos (fijaciones y corridas de
 # antes de la 043), que ya nadie lee:
 #   MATCH (n) WHERE n:CORRIDA_FIJACION OR (n:CORRIDA_CHUNKING AND n.congelada IS NULL) DETACH DELETE n

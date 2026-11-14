@@ -34,6 +34,10 @@ GET {{base}}/runs
 ### runs · sacar de la fila una en cola (409 si ya corre o terminó)
 DELETE {{base}}/runs/{{run.response.body.$.id}}
 
+### runs · cancelar (056): en la fila, sale; la que corre termina el documento actual y queda cancelled, con sus
+# vectores guardados. 409 si ya terminó; una corrida nueva salta lo que no cambió
+POST {{base}}/runs/{{run.response.body.$.id}}/cancel
+
 ### runs · 422: sin sha256 (el que llama elige qué embeber)
 POST {{base}}/runs
 Content-Type: application/json

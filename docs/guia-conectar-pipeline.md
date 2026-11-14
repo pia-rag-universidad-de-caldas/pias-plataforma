@@ -179,6 +179,15 @@ Si el módulo lanza un trabajo en segundo plano (`202` con un `id` y `GET .../{i
 y sondea el estado hasta que deja de ser `queued`/`running` (ver `ChunkingClient.promote` o `ParsingClient`). Si la
 respuesta tiene muchos campos, su lectura va en `adapters/mappers.py`.
 
+**Cancelar (056).** Cada método del puerto que lanza un trabajo recibe un `watch: JobWatch | None` (de
+`ActionContext.watch`) y se lo pasa a `self._job(route, body, watch, stoppable=...)`. Con él, una corrida del pipeline
+ya cancelada no lanza nada (tampoco tras un 409) y, si el módulo tiene `POST {route}/{id}/cancel` (`stoppable=True`:
+hoy las corridas de parsing, chunking y embeddings), `POST /pipeline/runs/{id}/cancel` le pide cortar su trabajo al
+terminar el documento actual; el cliente sigue esperando a que termine y el ejecutor descarta el resultado. Un módulo
+sin esa ruta (ingesta, los experimentos) se espera hasta el final. Si el módulo nuevo procesa documento por
+documento, conviene darle esa ruta: su dominio recibe un `stop: Callable[[], bool]` que mira antes de cada documento,
+el registro guarda `cancel_requested` y la corrida termina conservando lo hecho.
+
 ### 3. Dónde está (`config`, sesión, servidor)
 
 - `src/pipeline/config/settings.py`: `INDICE_PATH = "/indice"` (y en `config/__init__.py`).
@@ -227,6 +236,11 @@ class IndiceBuild(Action):
         return ActionOutput({INDEX: id}, {"index": id})
 ```
 
+- Una acción que trabaja sobre una lista de documentos de un lote puede ir **por partes** (056): si su nombre está en
+  `PART_ACTIONS` (`domain/parts.py`) y queda junto a `chunking.promote`, entra al bloque que una corrida con
+  `part_size` (o con `files` y sin `ingesta.chunkable`) recorre una vez por parte. Dentro de una parte,
+  `context.part` dice cuál y `context.artifacts[FILE_BATCH]` son sus sha256; lo que la acción da para una parte se
+  suma al de la corrida al terminar la parte.
 - `context.config` es la configuración de la etapa (sus `params`, los de la corrida para esa etapa y, en un ciclo, los
   de la iteración); `context.artifacts`, lo que dieron las etapas anteriores.
 - Un error esperado es `ActionError` (la corrida queda `failed`, se reintenta con `resume`); `UnavailableError` y

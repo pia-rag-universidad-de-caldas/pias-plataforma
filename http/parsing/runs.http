@@ -35,6 +35,10 @@ GET {{base}}/runs
 ### runs · sacar de la fila una corrida en cola (409 si ya corre o terminó)
 DELETE {{base}}/runs/{{run.response.body.$.id}}
 
+### runs · cancelar (056): en la fila, sale; la que corre termina el documento actual y queda cancelled, con lo
+# parseado guardado (cancel_requested hasta entonces). 409 si ya terminó; una corrida nueva salta lo hecho
+POST {{base}}/runs/{{run.response.body.$.id}}/cancel
+
 ### runs · sin sha256: todos los RAW vigentes que falten por parsear (con redo, todos los vigentes)
 POST {{base}}/runs
 Content-Type: application/json

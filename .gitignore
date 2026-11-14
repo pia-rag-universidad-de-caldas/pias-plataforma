@@ -14,6 +14,10 @@ dist/
 build/
 *.egg-info/
 
+# Front web (052): sin build hoy; si algún día lo tiene, ni sus paquetes ni su salida se suben
+web/node_modules/
+web/dist/
+
 # Modelos descargados (tokenizadores, embeddings) y otras cachés del proyecto
 .cache/
 

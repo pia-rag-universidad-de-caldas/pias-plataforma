@@ -28,6 +28,16 @@ jobs:
       - name: Tests and coverage
         run: uv run --no-sync pytest --cov
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The web front (feature 052): no build nor dependencies; the Node of the runner is enough.
+      - name: Web tests
+        working-directory: web
+        run: node --test tests/*.test.js
+
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

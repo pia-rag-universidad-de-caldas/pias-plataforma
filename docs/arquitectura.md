@@ -21,7 +21,8 @@ data: (:PIAA {id: codigo})-[:ES]->(:JSON {id: sha256, documento: DoclingDocument
    │ chunking (POST /chunking/runs o /chunking/experiments): chunkers de docling-core
    ▼
 data: (:JSON)-[:TIENE_SECCION]->(:SECCION)-[:TIENE_FRAGMENTO]->(:FRAGMENTOS)        (oficial)
-      (:EXPERIMENTO)-[:EXP_GENERA]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)   (laboratorio)
+      (:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)
+          -[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)                                       (laboratorio)
    │ embeddings (POST /embeddings/runs o /embeddings/experiments): modelo de vectores local
    ▼
 data: FRAGMENTOS.embedding_<modelo>_<dim>  ·  (:EXP_CHUNK)-[:EXP_TIENE_VECTOR]->(:EXP_EMBED)<-[:EXP_GENERA_VECTOR]-(:EXP_EMBEDDINGS)
@@ -232,8 +233,8 @@ Archivos, parseo y chunking oficial
 (:CHAT)-[:GENERA]->(:CONSULTA)-[:SOBRE]->(:JSON);  (:CONSULTA)-[:RESPONDIDA_CON {puntaje, orden}]->(:FRAGMENTOS)
 
 Laboratorio
-(:EXPERIMENTO)-[:EXP_USA]->(:JSON)
-(:EXPERIMENTO)-[:EXP_GENERA]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)
+(:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO {id: <exp>:<sha256>})-[:EXP_DE]->(:JSON)   (055 b)
+(:EXP_DOCUMENTO)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)
 (:EXP_EMBEDDINGS)-[:EXP_USA]->(:EXPERIMENTO)
 (:EXP_CHUNK)-[:EXP_TIENE_VECTOR]->(:EXP_EMBED {embedding_<modelo>_<dim>})<-[:EXP_GENERA_VECTOR]-(:EXP_EMBEDDINGS)   (055)
 (:CONSULTA {laboratorio: true})-[:RESPONDIDA_CON]->(:EXP_CHUNK)      (048: una pregunta con `against`)
@@ -250,9 +251,13 @@ CORRIDA_PARSEO, CORRIDA_CHUNKING, CORRIDA_EMBEDDINGS (el historial de cada módu
 `CHAT` y `CONSULTA` los escribe `consultas` desde la 048 (`GENERA` es de composición: borrar un chat borra sus
 consultas, nunca los fragmentos citados); `SOBRE` sigue sin uso.
 
-Quedan en el esquema, de antes de la 043, `EXP_DOCUMENTO`, `EXP_PUNTUACION`, `EXP_TIENE_SECCION`,
-`EXP_TIENE_PUNTUACION` y `(:JSON)-[:VIENE_DE]->(:EXP_DOCUMENTO)`: ya nadie los escribe (la parte b de la 055 volverá
-a usar `EXP_DOCUMENTO` como nodo intermedio por experimento y documento).
+Desde la 055 b, un `EXP_DOCUMENTO` por experimento y documento lleva el resumen de lo que el experimento hizo con
+él (antes, en la relación `EXP_USA`); `EXP_TIENE_DOCUMENTO` y `EXP_TIENE_SECCION` son de composición y `EXP_DE`
+no. `EXP_GENERA`, `EXP_PUNTUACION`, `EXP_TIENE_PUNTUACION`, la `EXP_USA` de un `EXPERIMENTO` y
+`(:JSON)-[:VIENE_DE]->(:EXP_DOCUMENTO)` salieron del esquema: `prueba-chunking migrate-experiments` mueve lo guardado
+(una vez, con el servidor parado). `DELETE /chunking/experiments/{id}` responde 409 si un `EXP_EMBEDDINGS` lo usa
+(se borra antes, en embeddings) o, sin `force=true`, si una iteración del pipeline lo enlaza (`PIPE_USA`); igual
+`DELETE /embeddings/experiments/{id}` con `PIPE_USA`.
 
 `EXP_TIENE_VECTOR` y `EXP_GENERA_VECTOR` son de composición: borrar un experimento de embeddings (`replace_from` su
 `EXP_EMBEDDINGS`) se lleva solo sus `EXP_EMBED`; borrar un chunk, sus vectores. Un `FRAGMENTOS` guarda una propiedad
@@ -424,10 +429,12 @@ cada `RECONNECT_EVERY` (5 s), y pasa a ser el real cuando Neo4j responde, sin re
 `HostGuard` (solo los hosts servidos) y `BodyLimit` (32 MiB por defecto). No hay autenticación: escucha en
 `127.0.0.1`. Ver [api.md](api.md).
 
-La CLI (`prueba-chunking`, `server/cli.py`) tiene cuatro comandos: la **consola** (por defecto), `serve` (solo el
-servidor; nunca toca Docker), `ask` (una pregunta a un servidor que ya corre) y `migrate-vectors` (055,
+La CLI (`prueba-chunking`, `server/cli.py`) tiene cinco comandos: la **consola** (por defecto), `serve` (solo el
+servidor; nunca toca Docker), `ask` (una pregunta a un servidor que ya corre), `migrate-vectors` (055,
 `server/migrate.py`: mueve una vez los vectores de antes de la 055, directo sobre Neo4j, con el servidor parado;
-`--simulate` solo cuenta; vive en `server` porque necesita a `data` y a `embeddings`). `--ollama-url` (o `OLLAMA_URL`, por
+`--simulate` solo cuenta; vive en `server` porque necesita a `data` y a `embeddings`) y `migrate-experiments` (055 b,
+mismo archivo y mismas opciones: los experimentos de chunking a su forma con `EXP_DOCUMENTO`, y lo de antes de la 043
+sin uso, borrado). `--ollama-url` (o `OLLAMA_URL`, por
 defecto `http://127.0.0.1:11434`) dice dónde está Ollama, para `/llm`.
 
 ## La consola
@@ -462,7 +469,6 @@ modelo). **Lo de esta tabla no existe todavía.**
 
 | Feature | Qué | Encaje |
 |---|---|---|
-| [055 · parte b](../spec/features/055-grafo-de-experimentos-y-vectores/spec.md) | `EXP_DOCUMENTO` intermedio por experimento y documento; 409 al borrar un experimento con dependientes (después de commitear la 045) | data + chunking |
 | [051 · acceso por cliente](../spec/features/051-acceso-por-cliente/spec.md) | tokens por cliente y rutas permitidas (`ClientGuard`) | server |
 | [052 · frontend web](../spec/features/052-frontend-web/spec.md) | chat con fuentes y carga de documentos | aparte, en `web/`, solo HTTP |
 | [053 · contrato del laboratorio](../spec/features/053-contrato-laboratorio/spec.md) | qué rutas usa el actor `lab` y en qué orden | documentación + lo que falte |

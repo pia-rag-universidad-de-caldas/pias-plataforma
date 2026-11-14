@@ -119,8 +119,9 @@ Sale 0 hecho o simulado, 1 si Neo4j falla, 2 sin clave o sin driver.
 **Pendiente:** `TOKENIZERS` de chunking solo admite los tokenizadores MiniLM, y en el laboratorio el `tokenizer` de
 chunking es el `model` de embeddings: un par con `multilingual-e5-base` o `bge-m3` lo rechaza chunking. Además, el
 prefijo `passage: ` de e5 cuenta tokens que chunking no conoce: un chunk cortado en límite − 2 puede pasarse del
-límite y hacer fallar su documento. La parte b de la 055 (`EXP_DOCUMENTO` intermedio, 409 al borrar un experimento con
-dependientes) espera a que se commitee la 045.
+límite y hacer fallar su documento. Desde la parte b de la 055, un experimento de embeddings lee los chunks por
+`EXPERIMENTO → EXP_DOCUMENTO → EXP_SECCION → EXP_CHUNK`, y borrarlo da 409 si una corrida del pipeline lo enlaza
+(`?force=true` lo borra igual).
 
 ## Cómo leer las referencias
 

@@ -10,6 +10,7 @@ NEO4J_PASSWORD=... uv run prueba-chunking serve      # http://127.0.0.1:8000
 #           --allowed-host (repetible) --max-body-bytes --log-level
 uv run prueba-chunking ask "pregunta"                # POST /consultas/ask de un servidor que ya corre (--attach ARCHIVO: adjuntos)
 NEO4J_PASSWORD=... uv run prueba-chunking migrate-vectors [--simulate]   # 055: una vez, con el servidor parado
+NEO4J_PASSWORD=... uv run prueba-chunking migrate-experiments [--simulate]   # 055 b: una vez, con el servidor parado
 ```
 
 `serve` no toca Docker: Neo4j y Ollama tienen que estar corriendo (la consola sí los levanta, con

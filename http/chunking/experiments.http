@@ -59,5 +59,10 @@ POST {{chunking}}/experiments/{{hybrid.response.body.id}}/resume
 ### experiments · todos, el más nuevo primero
 GET {{chunking}}/experiments
 
-### experiments · borrar uno (sus EXP_SECCION y EXP_CHUNK; los JSON quedan)
+### experiments · borrar uno (sus EXP_DOCUMENTO, EXP_SECCION, EXP_CHUNK y EXP_EMBED; los JSON quedan)
+# 409 si un experimento de embeddings lo usa (se borra antes: DELETE /embeddings/experiments/{id}) o si una corrida
+# del pipeline lo enlaza (PIPE_USA); en ese caso, ?force=true lo borra igual y esa corrida ya no se puede guardar.
 DELETE {{chunking}}/experiments/{{hierarchical.response.body.id}}
+
+### experiments · borrar uno aunque una corrida del pipeline lo enlace
+DELETE {{chunking}}/experiments/{{hierarchical.response.body.id}}?force=true

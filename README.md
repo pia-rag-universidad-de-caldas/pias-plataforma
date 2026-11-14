@@ -243,6 +243,15 @@ NEO4J_PASSWORD=... uv run prueba-chunking migrate-vectors --simulate   # cuenta 
 NEO4J_PASSWORD=... uv run prueba-chunking migrate-vectors              # lo mueve (se puede repetir: no hace nada dos veces)
 ```
 
+**Después de actualizar a la 055 parte b (un `EXP_DOCUMENTO` por experimento y documento):** los experimentos de
+chunking guardados antes pasan a su nueva forma, y se borra lo que quedaba de antes de la 043 sin uso; también con el
+servidor parado:
+
+```bash
+NEO4J_PASSWORD=... uv run prueba-chunking migrate-experiments --simulate   # cuenta lo que movería o borraría
+NEO4J_PASSWORD=... uv run prueba-chunking migrate-experiments              # lo hace (idempotente, por lotes)
+```
+
 Desde la 055 cada modelo de vectores tiene su propiedad y su índice, así que se puede cambiar de modelo sin cortar el
 chat: `POST /embeddings/runs {"sha256s": [...], "model": "<nuevo>"}`, `PUT /embeddings/config {"model": "<nuevo>"}` y
 `DELETE /embeddings/models/<viejo>/vectors` ([guía](docs/guia-embeddings.md)).

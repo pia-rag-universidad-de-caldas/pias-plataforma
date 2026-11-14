@@ -33,8 +33,8 @@ Chunking oficial (features 043 y 045) y lo que cuelga del JSON
 (:CHAT)-[:GENERA]->(:CONSULTA)-[:SOBRE]->(:JSON);  (:CONSULTA)-[:RESPONDIDA_CON]->(:FRAGMENTOS)
 
 Laboratorio (chunking 043, embeddings 046 y 055)
-(:EXPERIMENTO)-[:EXP_USA]->(:JSON)
-(:EXPERIMENTO)-[:EXP_GENERA]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)
+(:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO {id: <exp>:<sha256>})-[:EXP_DE]->(:JSON)   (055 b)
+(:EXP_DOCUMENTO)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK)
 (:EXP_EMBEDDINGS)-[:EXP_USA]->(:EXPERIMENTO)
 (:EXP_CHUNK)-[:EXP_TIENE_VECTOR]->(:EXP_EMBED)<-[:EXP_GENERA_VECTOR]-(:EXP_EMBEDDINGS)
 
@@ -44,9 +44,17 @@ Pipeline (features 028 y 044)
 (:PIPE_CORRIDA)-[:PIPE_TIENE_EVENTO]->(:PIPE_EVENTO)
 
 Sin relaciones: CONFIG_OFICIAL (una por módulo), CORRIDA_PARSEO, CORRIDA_CHUNKING, CORRIDA_EMBEDDINGS
-De antes de la 043, en el esquema pero sin uso: EXP_DOCUMENTO, EXP_PUNTUACION, EXP_TIENE_SECCION,
-EXP_TIENE_PUNTUACION y (:JSON)-[:VIENE_DE]->(:EXP_DOCUMENTO)
+Fuera del esquema desde la 055 b (los mueve o borra `migrate-experiments`): EXP_GENERA, EXP_PUNTUACION,
+EXP_TIENE_PUNTUACION, la EXP_USA de un EXPERIMENTO y (:JSON)-[:VIENE_DE]->(:EXP_DOCUMENTO)
 ```
+
+Un `EXP_DOCUMENTO` es lo que **un** experimento hizo con **un** documento (`estado`, `error`, `chunks`, `tokens`,
+`duracion`, `tokens_por_chunk`, `sha256`): lo que antes vivía en la relación `EXP_USA`. Lo guardado antes de la 055 b
+se mueve una vez con `prueba-chunking migrate-experiments [--simulate]` (`repository/experiment_migration.py`,
+`ExperimentMigration`), con el servidor parado: idempotente, por lotes; crea primero la forma nueva y después borra
+lo de antes de la 043 que nadie usa (`EXP_DOCUMENTO` sin experimento, `EXP_SECCION` sueltas, `EXP_PUNTUACION`). Un
+experimento de antes de la 043 que todavía usa su `EXP_DOCUMENTO` compartido no se toca: sale en
+`legacy_experiments`.
 
 Los vectores oficiales no son nodos: son una propiedad **por modelo**, `embedding_<modelo>_<dim>`, de `FRAGMENTOS`
 (feature 055). Los de laboratorio van en un `EXP_EMBED` por experimento de embeddings y chunk, con la misma propiedad.
@@ -116,16 +124,17 @@ Las reglas que no son "qué existe" viven en `schema/` y en `repository/`:
 ### Cambiar la composición (qué se borra al reprocesar)
 
 `COMPOSITION` (`schema/piaa_schema.py`, junto a la definición de cada relación) lista los tipos que significan "es
-parte de": `ES`, `TIENE_SECCION`, `TIENE_FRAGMENTO`, `TIENE`, `GENERA`, `EXP_GENERA`, `EXP_TIENE_CHUNK`,
-`EXP_TIENE_PUNTUACION`, `PIPE_TIENE_ITERACION`, `PIPE_TIENE_EVENTO` y, desde la 055, `EXP_TIENE_VECTOR` y
-`EXP_GENERA_VECTOR` (borrar un experimento de embeddings es `replace_from` su `EXP_EMBEDDINGS`: se lleva solo sus
+parte de": `ES`, `TIENE_SECCION`, `TIENE_FRAGMENTO`, `TIENE`, `GENERA`, `EXP_TIENE_DOCUMENTO`, `EXP_TIENE_SECCION`,
+`EXP_TIENE_CHUNK`, `PIPE_TIENE_ITERACION`, `PIPE_TIENE_EVENTO` y, desde la 055, `EXP_TIENE_VECTOR` y
+`EXP_GENERA_VECTOR` (borrar un experimento de chunking es `replace_from` su `EXPERIMENTO`: se lleva sus documentos,
+secciones, chunks y vectores; borrar un experimento de embeddings es `replace_from` su `EXP_EMBEDDINGS`: se lleva solo sus
 `EXP_EMBED`). Sus tests: `tests/data/schema/test_batch_rules.py`,
 `tests/data/repository/test_batch_writer.py` y `tests/data/api/routes/test_batch.py` (que `replace_from` nunca siga una
 relación compartida). Antes de sumar o quitar uno, comprobar dos cosas:
 
 - **No borra nodos compartidos.** Por eso `DE_TIPO` o `INCUMPLE` no están (borrarían el catálogo de `ANTIPATRON` y
-  `NORMA`), ni `EXP_USA` (borrar un experimento nunca borra el `JSON` oficial que usó, ni uno de embeddings el
-  experimento de chunking), ni `PIPE_USA`, ni `VIENE_DE` (parsear de nuevo nunca borra el `RAW`).
+  `NORMA`), ni `EXP_DE` (borrar un experimento nunca borra el `JSON` oficial que usó), ni `EXP_USA` (borrar uno de
+  embeddings nunca borra el experimento de chunking), ni `PIPE_USA`, ni `VIENE_DE` (parsear de nuevo nunca borra el `RAW`).
 - **No borra lo que debe sobrevivir a un reproceso.** Hoy `TIENE` está en la lista, así que rechunkear o
   parsear de nuevo un `JSON` borra sus `HALLAZGOS`. Es una decisión pendiente.
 

@@ -114,3 +114,11 @@ def test_a_configuration_that_cant_be_read_is_none() -> None:
     assert to.config({"chunker": "otro", "origen": "manual"}) is None
     read = to.config({"chunker": "page", "origen": "manual", "modificado_en": "2026"})
     assert read is not None and asdict(read.requested)["chunker"] == "page"
+
+
+def test_an_experiment_reads_back_whether_it_took_every_parsed_document() -> None:
+    parameters = Parameters.resolve(RequestedChunking(), "2")
+    every = ExperimentGraph.experiment("e1", ExperimentRequest("e1", "", parameters, all=True), 0, "2026")
+    assert to.record("e1", dict(every.nodes[0].properties)).all
+    assert not to.took_all('{"sha256s": ["a"], "from_experiment": null}')  # stored before feature 059
+    assert not to.took_all("not json")

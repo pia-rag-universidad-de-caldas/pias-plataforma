@@ -126,6 +126,18 @@ class FakeData:
         )
         return httpx.Response(200, json={"page": 1, "pages": 1, "sha256s": found})
 
+    def _parsed(self, request: httpx.Request) -> httpx.Response:
+        """GET /data/progress/chunking?list=all (feature 059): the parsed JSON, a page at a time, by sha256."""
+        page, per_page = int(request.url.params.get("page", "1")), int(request.url.params.get("per_page", "50"))
+        found = sorted(
+            id
+            for (label, id), p in self.nodes.items()
+            if label == "JSON" and p.get("estado") in ("parseado", "parcial")
+        )
+        chosen = found[(page - 1) * per_page : page * per_page]
+        pages = -(-len(found) // per_page)
+        return httpx.Response(200, json={"total": len(found), "page": page, "pages": pages, "sha256s": chosen})
+
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             return httpx.Response(503, json={"detail": "Neo4j doesn't answer"})
@@ -136,6 +148,8 @@ class FakeData:
             return self._index(parts[3], json.loads(request.content))
         if request.method == "DELETE" and parts[:3] == ["data", "vectors", "indexes"] and len(parts) == 4:
             return self._drop(parts[3], request.url.params.get("drop_property") == "true")
+        if request.method == "GET" and parts == ["data", "progress", "chunking"]:
+            return self._parsed(request)
         if request.method == "GET" and parts == ["data", "progress", "embeddings"]:
             return self._missing(request.url.params.get("property", ""))
         if request.method == "GET" and parts[:2] == ["data", "nodes"] and len(parts) == 5:
@@ -197,6 +211,7 @@ class FakeChunkSource:
         self.chunks_of: dict[str, list[EmbeddableChunk]] = {}
         self.experiments: dict[str, str] = {}
         self.experiment_of: dict[str, dict[str, list[EmbeddableChunk]]] = {}
+        self.experiment_reads: list[str] = []  # the documents whose experiment chunks were read, in order (059)
         self.asked_missing: list[tuple[str, int | None, int | None]] = []
         self.down = False
 
@@ -242,9 +257,14 @@ class FakeChunkSource:
     def experiment_status(self, experiment: str) -> str | None:
         return self.experiments.get(experiment)
 
-    def experiment_chunks(self, experiment: str) -> dict[str, list[EmbeddableChunk]]:
+    def experiment_documents(self, experiment: str) -> list[str]:
         self._check()
-        return {k: list(v) for k, v in self.experiment_of.get(experiment, {}).items()}
+        return sorted(self.experiment_of.get(experiment, {}))
+
+    def experiment_document_chunks(self, experiment: str, sha256: str) -> list[EmbeddableChunk]:
+        self._check()
+        self.experiment_reads.append(sha256)
+        return list(self.experiment_of.get(experiment, {}).get(sha256, []))
 
     def fingerprint_counts(self) -> dict[str, int]:
         self._check()

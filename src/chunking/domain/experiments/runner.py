@@ -1,8 +1,9 @@
-"""ExperimentRunner: one chunking experiment (features 043 and 045). Takes the sha256s it is given (or those of another
-experiment), chunks each parsed document with the experiment's parameters and records everything in the graph, apart
-from the official chunks, document by document. A problem with one document is recorded and the experiment goes on;
-only data failing (or the chunker, for every document) stops it. A resume chunks only the documents it didn't get to
-chunk, with its own parameters, and counts the results over all of them."""
+"""ExperimentRunner: one chunking experiment (features 043, 045 and 059). Takes the sha256s it is given (or those of
+another experiment, or every parsed JSON data has when its turn comes), chunks each parsed document with the
+experiment's parameters and records everything in the graph, apart from the official chunks, document by document.
+A problem with one document is recorded and the experiment goes on; only data failing (or the chunker, for every
+document) stops it. A resume chunks only the documents it didn't get to chunk, with its own parameters, and counts the
+results over all of them."""
 
 import time
 from collections.abc import Callable, Sequence
@@ -49,6 +50,10 @@ def _ignore(_: object) -> None:
 class ExperimentRunner:
     @staticmethod
     def resolve(store: ExperimentStore, request: ExperimentRequest) -> Resolution:
+        """With `all` (feature 059), every parsed JSON, without reading each one: they are parsed (one that no
+        longer is when its turn comes is sin_parseo then). Otherwise each asked document is read to tell."""
+        if request.all:
+            return Resolution(list(dict.fromkeys(store.parsed_documents())), [])
         asked = request.sha256s or (store.documents(request.from_experiment) if request.from_experiment else [])
         parsed: list[str] = []
         unparsed: list[str] = []
@@ -84,6 +89,7 @@ class ExperimentRunner:
         failures = [DocumentFailure(sha256, UNPARSED) for sha256 in resolution.unparsed]
         done = [DocumentResult(u.sha256, u.chunks, sum(u.tokens)) for u in kept]
         tokens: list[int] = [t for u in kept for t in u.tokens]
+        on_progress(progress)  # the real total: with `all` it is only known now
         started = time.monotonic()
         error: str | None = None
         try:

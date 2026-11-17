@@ -11,6 +11,8 @@
   huella_chunking it was embedded over) is the JSON's huella_chunking. The property (`embedding_<model>_<dim>`) comes
   from whoever asks (embeddings knows the models) and goes as a parameter: the keys are read with j[$key].
 
+The ids are listed by `done` (True: done, False: missing, None: all of them, feature 059), ordered by sha256.
+
 The property names are those parsing and chunking store; they are the graph's contract (models/stored.py of each)."""
 
 from typing import LiteralString
@@ -55,7 +57,7 @@ RETURN count(r) AS total,
        sum(CASE WHEN r[$fingerprint_key] IS NULL THEN 1 ELSE 0 END) AS never
 """
 _IDS: LiteralString = """
-WITH r, done WHERE done = $done
+WITH r, done WHERE $done IS NULL OR done = $done
 RETURN r.id AS id ORDER BY id SKIP $skip LIMIT $limit
 """
 
@@ -76,14 +78,14 @@ class ProgressRepository:
     def parsing_counts(self, fingerprint: str | None) -> dict[str, int]:
         return _counts(self._graph.read(_RAW + _PARSING_COUNTS, {"fingerprint": fingerprint})[0])
 
-    def parsing_ids(self, done: bool, fingerprint: str | None, skip: int, limit: int) -> list[str]:
+    def parsing_ids(self, done: bool | None, fingerprint: str | None, skip: int, limit: int) -> list[str]:
         rows = self._graph.read(_RAW + _IDS, {"fingerprint": fingerprint, "done": done, "skip": skip, "limit": limit})
         return [str(row["id"]) for row in rows]
 
     def chunking_counts(self, fingerprint: str | None = None) -> dict[str, int]:
         return _counts(self._graph.read(_JSON + _CHUNKING_COUNTS, {"fingerprint": fingerprint})[0])
 
-    def chunking_ids(self, done: bool, fingerprint: str | None, skip: int, limit: int) -> list[str]:
+    def chunking_ids(self, done: bool | None, fingerprint: str | None, skip: int, limit: int) -> list[str]:
         rows = self._graph.read(_JSON + _IDS, {"fingerprint": fingerprint, "done": done, "skip": skip, "limit": limit})
         return [str(row["id"]) for row in rows]
 
@@ -91,7 +93,7 @@ class ProgressRepository:
         """`partial`: embedded with that model, but over chunks the JSON no longer has (or before feature 057)."""
         return _counts(self._graph.read(_EMBEDDED + _EMBEDDING_COUNTS, embedding_keys(property))[0])
 
-    def embedding_ids(self, done: bool, property: str, skip: int, limit: int) -> list[str]:
+    def embedding_ids(self, done: bool | None, property: str, skip: int, limit: int) -> list[str]:
         parameters: Parameters = {**embedding_keys(property), "done": done, "skip": skip, "limit": limit}
         rows = self._graph.read(_EMBEDDED + _IDS, parameters)
         return [str(row["id"]) for row in rows]

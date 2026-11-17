@@ -79,7 +79,7 @@ class ProgressPage:
     partial: int  # parsing: parsed only in part; embeddings: over other chunks (they count as missing)
     errors: int  # its last try failed (they count as missing)
     never: int  # never tried
-    listed: str  # missing or done (the ?list= asked): what sha256s holds
+    listed: str  # missing, done or all (the ?list= asked): what sha256s holds
     page: int
     per_page: int
     pages: int  # of the listed ones

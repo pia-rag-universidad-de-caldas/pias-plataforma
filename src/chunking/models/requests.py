@@ -1,5 +1,6 @@
-"""What chunking is asked to do (features 043 and 045): an experiment over some parsed documents, and a run of the
-official chunking with the active configuration over some documents or over a page of what is missing."""
+"""What chunking is asked to do (features 043, 045 and 059): an experiment over some parsed documents (or all of
+them), and a run of the official chunking with the active configuration over some documents or over a page of what
+is missing."""
 
 from dataclasses import dataclass, field
 
@@ -13,6 +14,7 @@ class ExperimentRequest:
     parameters: ChunkingParameters
     sha256s: list[str] = field(default_factory=list)  # exactly these (repeated ones once)
     from_experiment: str | None = None  # or the documents of another experiment
+    all: bool = False  # or every parsed JSON data has when its turn comes (feature 059)
 
 
 @dataclass(frozen=True)

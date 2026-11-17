@@ -67,3 +67,10 @@ def test_chunking_with_a_fingerprint_counts_only_that_configuration_over_the_cur
     done = progress.chunking_ids(True, "c1", 0, 10_000)
     assert f"{test_prefix}a" in done and f"{test_prefix}z" not in done
     assert f"{test_prefix}a" not in progress.chunking_ids(True, "c2", 0, 10_000)
+
+
+def test_listing_all_takes_the_done_and_the_missing_ones(real_graph: GraphAdapter, test_prefix: str) -> None:
+    _write(real_graph, test_prefix)
+    every = ProgressRepository(real_graph).chunking_ids(None, None, 0, 10_000)
+    assert {f"{test_prefix}{x}" for x in "abcz"} <= set(every)  # chunked, in error and never chunked
+    assert every == sorted(every)

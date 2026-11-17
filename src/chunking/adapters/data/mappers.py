@@ -220,6 +220,12 @@ def _counts(value: Json, names: Iterable[str]) -> dict[str, int]:
     return {k: (integer(data.get(k)) if isinstance(data, Mapping) else None) or 0 for k in names}
 
 
+def took_all(value: Json) -> bool:
+    """Whether the request stored in `documentos` took every parsed JSON (feature 059); False before it."""
+    data = loads(value)
+    return isinstance(data, Mapping) and data.get("all") is True
+
+
 def record(id: str, raw: Mapping[str, Json]) -> ExperimentRecord:
     p = stored(raw, ExperimentProperties)
     status = p["estado"]
@@ -238,6 +244,7 @@ def record(id: str, raw: Mapping[str, Json]) -> ExperimentRecord:
         results=results(p["resultados"]),
         started=text(p["iniciado_en"]),
         parameters=chunking_parameters(p["chunking"]),
+        all=took_all(p["documentos"]),
     )
 
 

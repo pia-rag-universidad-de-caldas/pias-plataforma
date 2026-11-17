@@ -19,13 +19,17 @@ def _progress(graph: Graph) -> ProgressRepository:
 
 
 Progress = Annotated[ProgressRepository, Depends(_progress)]
+type Listing = Literal["missing", "done", "all"]
 _Listed = Annotated[
-    Literal["missing", "done"], Query(alias="list", description="which sha256s to list: missing (default) or done")
+    Listing,
+    Query(alias="list", description="which sha256s to list: missing (default), done or all of them (feature 059)"),
 ]
+_DONE: dict[str, bool | None] = {"missing": False, "done": True, "all": None}
 
 
 def _page(counts: dict[str, int], listed: str, pagination: Paginated, sha256s: list[str]) -> ProgressPage:
-    total = counts["done"] if listed == "done" else counts["total"] - counts["done"]
+    listed_total = {"done": counts["done"], "all": counts["total"]}
+    total = listed_total.get(listed, counts["total"] - counts["done"])
     return ProgressPage(
         total=counts["total"],
         done=counts["done"],
@@ -53,7 +57,7 @@ def parsing_progress(
     """Over the current RAW nodes: how many are parsed (estado_parseo parseado), partial, in error or never parsed,
     and the sha256s still to parse (or, with list=done, the parsed ones)."""
     counts = progress.parsing_counts(fingerprint)
-    found = progress.parsing_ids(listed == "done", fingerprint, pagination.skip, pagination.per_page)
+    found = progress.parsing_ids(_DONE[listed], fingerprint, pagination.skip, pagination.per_page)
     return _page(counts, listed, pagination, found)
 
 
@@ -71,9 +75,10 @@ def chunking_progress(
     ] = None,
 ) -> ProgressPage:
     """Over the parsed JSON nodes: how many have their chunks (estado_chunking fragmentado), how many failed or were
-    never chunked, and the sha256s still to chunk (or, with list=done, the chunked ones), ordered by sha256."""
+    never chunked, and the sha256s still to chunk (or, with list=done, the chunked ones; with list=all, every parsed
+    one), ordered by sha256."""
     counts = progress.chunking_counts(fingerprint)
-    found = progress.chunking_ids(listed == "done", fingerprint, pagination.skip, pagination.per_page)
+    found = progress.chunking_ids(_DONE[listed], fingerprint, pagination.skip, pagination.per_page)
     return _page(counts, listed, pagination, found)
 
 
@@ -92,5 +97,5 @@ def embeddings_progress(
     if not valid_vector_property(property):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "property must be embedding_<model>_<dimensions>")
     counts = progress.embedding_counts(property)
-    found = progress.embedding_ids(listed == "done", property, pagination.skip, pagination.per_page)
+    found = progress.embedding_ids(_DONE[listed], property, pagination.skip, pagination.per_page)
     return _page(counts, listed, pagination, found)

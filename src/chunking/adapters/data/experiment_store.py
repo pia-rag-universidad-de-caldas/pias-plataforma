@@ -3,7 +3,8 @@ data's JSON becomes chunking models in data/mappers.py.
 
     POST   {data}/batch                               chunks under a JSON, experiments, the configuration, runs
     GET    {data}/nodes/JSON/{sha256}                 a parsed document (parsing's, feature 042)
-    GET    {data}/progress/chunking                   what is missing with a configuration (feature 045)
+    GET    {data}/progress/chunking                   what is missing with a configuration (feature 045), and every
+                                                      parsed JSON (?list=all, feature 059)
     GET    {data}/nodes/EXPERIMENTO[/{id}[/relationships]]   (and EXP_DOCUMENTO/{id}: feature 055 part b)
     GET    {data}/nodes/CONFIG_OFICIAL/{id}, {data}/nodes/CORRIDA_CHUNKING[/{id}]
     DELETE {data}/nodes/{EXPERIMENTO|CONFIG_OFICIAL}/{id}
@@ -56,6 +57,12 @@ class GraphDocumentStore:
     def missing(self, fingerprint: str, page: int | None, per_page: int | None) -> list[str]:
         return self._progress.missing(fingerprint, page, per_page)
 
+    def parsed_documents(self) -> list[str]:
+        return self._progress.parsed()
+
+    def parsed_count(self) -> int:
+        return self._progress.parsed_count()
+
     def chunked_with(self) -> list[ChunkingParameters | None]:
         return [
             to.official_parameters(raw) for node in self._documents.all() if (raw := to.properties(node)) is not None
@@ -83,7 +90,12 @@ class GraphExperimentStore(GraphDocumentStore):
         return sorted(records, key=lambda r: r.created, reverse=True)
 
     def documents(self, experiment_id: str) -> list[str]:
-        return [use.sha256 for use in self.uses(experiment_id)]
+        """From the ids of its EXP_DOCUMENTO (<experiment>:<sha256>), one request (feature 059: an experiment of
+        the whole corpus has thousands)."""
+        return [
+            id.rsplit(":", 1)[-1]
+            for id, _ in self._experiments.outgoing(experiment_id, GraphRelation.EXP_TIENE_DOCUMENTO)
+        ]
 
     def uses(self, experiment_id: str) -> list[DocumentUse]:
         """One read per EXP_DOCUMENTO of the experiment (feature 055 part b), in the order data answers them."""

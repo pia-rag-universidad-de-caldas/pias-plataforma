@@ -6,6 +6,7 @@ read in data (EXP_DOCUMENTO/EXP_SECCION/EXP_CHUNK)."""
 import json
 import logging
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import Annotated
 from uuid import uuid4
 
@@ -25,12 +26,13 @@ from chunking.api.experiments.schemas import (
 from chunking.api.experiments.worker import launch
 from chunking.api.routes.config import ConfigView, config_view
 from chunking.api.work_queue import LINE_FULL
-from chunking.domain import ExperimentGraph, ExperimentRunner, Parameters
+from chunking.domain import ExperimentGraph, ExperimentRunner, Parameters, Resolution
 from chunking.models import (
     RESUMABLE_EXPERIMENTS,
     ActiveConfig,
     ChunkingParameters,
     ConfigOrigin,
+    DocumentUse,
     ExperimentProgress,
     ExperimentRecord,
     ExperimentRequest,
@@ -78,12 +80,13 @@ def _asked(record: ExperimentRecord, parameters: ChunkingParameters) -> Experime
         parameters,
         [str(s) for s in sha256s] if isinstance(sha256s, list) else [],
         str(origin) if isinstance(origin, str) else None,
+        record.all,
     )
 
 
 def _summaries(records: Iterable[ExperimentRecord], experiments: ExperimentRegistry) -> list[ExperimentSummary]:
     return [
-        ExperimentSummary(r.id, r.name, r.description, experiments.status(r), r.created, r.finished, r.progress)
+        ExperimentSummary(r.id, r.name, r.description, experiments.status(r), r.created, r.finished, r.progress, r.all)
         for r in records
     ]
 
@@ -109,25 +112,29 @@ def start_experiment(
     new: NewExperiment,
     response: Response,
 ) -> ExperimentStarted:
-    """Chunks the given parsed documents (`sha256s`, or those of `from_experiment`) with a configuration, apart from the
-    official chunks: (:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO)-[:EXP_DE]->(:JSON),
+    """Chunks the given parsed documents (`sha256s`, those of `from_experiment` or, with `all`, every parsed JSON data
+    has when its turn comes: feature 059) with a configuration, apart from the official chunks:
+    (:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO)-[:EXP_DE]->(:JSON),
     (:EXP_DOCUMENTO)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK). Puts it in line and
     answers at once (202, `queued` if something else runs). A sha256 without a parse is `sin_parseo` and doesn't
-    enter. With `simulate`, only which would enter (200, nothing stored)."""
+    enter. With `simulate`, only which would enter (200, nothing stored; with `all`, only how many: `total`)."""
     if queue.full and not new.simulate:
         raise HTTPException(status.HTTP_409_CONFLICT, LINE_FULL)
     request = experiment_request(new, chunker.version() or "")
     if request.from_experiment:
         _record(store, request.from_experiment)
-    resolution = ExperimentRunner.resolve(store, request)
-    if not resolution.sha256s:
+    resolution = None if request.all else ExperimentRunner.resolve(store, request)
+    total = store.parsed_count() if resolution is None else len(resolution.sha256s)
+    if not total:
         raise HTTPException(status.HTTP_409_CONFLICT, UNPARSED_ONLY)
     answer = ExperimentStarted(
         id=None,
         status="simulated",
-        documents=resolution.sha256s,
-        unparsed=resolution.unparsed,
+        documents=resolution.sha256s if resolution else [],
+        unparsed=resolution.unparsed if resolution else [],
         chunking=request.parameters.configurable(),
+        all=request.all,
+        total=total,
     )
     if new.simulate:
         response.status_code = status.HTTP_200_OK
@@ -135,22 +142,12 @@ def start_experiment(
     if not chunker.available():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MISSING)
     id, created = uuid4().hex[:12], now()
-    store.save(ExperimentGraph.experiment(id, request, len(resolution.sha256s), created))
+    store.save(ExperimentGraph.experiment(id, request, total, created))
     busy = queue.busy
     parameters = request.parameters
-    experiments.add(
-        LiveExperiment(
-            id, request.name, (_how(parameters),), created, progress=ExperimentProgress(files=len(resolution.sha256s))
-        )
-    )
+    experiments.add(LiveExperiment(id, request.name, (_how(parameters),), created, progress=ExperimentProgress(total)))
     launch(queue, experiments, id, settings.session, chunker, request, resolution)
-    return ExperimentStarted(
-        id=id,
-        status="queued" if busy else "running",
-        documents=answer.documents,
-        unparsed=answer.unparsed,
-        chunking=answer.chunking,
-    )
+    return replace(answer, id=id, status="queued" if busy else "running")
 
 
 @router.get("", responses=DOWN)
@@ -178,6 +175,7 @@ def read_experiment(store: Store, experiments: Experiments, id: str) -> Experime
         chunked,
         _loads(r.results_json),
         r.error,
+        r.all,
     )
 
 
@@ -265,7 +263,8 @@ def resume_experiment(
 ) -> ExperimentStarted:
     """Chunks, with its own configuration, the documents of the experiment it didn't get to chunk (those that failed
     or weren't reached); the chunked ones stay. Only of a `partial`, `failed` or `interrupted` experiment. The same id:
-    it goes back in line and its results count every document."""
+    it goes back in line and its results count every document. One of `all` takes every parsed JSON again when its
+    turn comes, skipping those it chunked (it always goes in line: `documents` is empty)."""
     record = _record(store, id)
     current = experiments.status(record)
     if experiments.has(id) or current not in RESUMABLE_EXPERIMENTS:
@@ -274,14 +273,19 @@ def resume_experiment(
     if parameters is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "the configuration of that experiment can't be read")
     request = _asked(record, parameters)
-    resolution, kept = ExperimentRunner.pending(store, request, store.uses(id))
-    if not resolution.sha256s:
-        raise HTTPException(status.HTTP_409_CONFLICT, "nothing is left to chunk: " + UNPARSED_ONLY)
+    resolution: Resolution | None
+    kept: list[DocumentUse]
+    if request.all:  # what is left is only known reading it: it is taken when its turn comes (feature 059)
+        resolution, kept, files = None, [], store.parsed_count()
+    else:
+        resolution, kept = ExperimentRunner.pending(store, request, store.uses(id))
+        if not resolution.sha256s:
+            raise HTTPException(status.HTTP_409_CONFLICT, "nothing is left to chunk: " + UNPARSED_ONLY)
+        files = len(resolution.sha256s) + len(kept)
     if queue.full:
         raise HTTPException(status.HTTP_409_CONFLICT, LINE_FULL)
     if not chunker.available():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MISSING)
-    files = len(resolution.sha256s) + len(kept)
     store.save(ExperimentGraph.resumed(id, files))
     busy = queue.busy
     experiments.add(
@@ -291,7 +295,9 @@ def resume_experiment(
     return ExperimentStarted(
         id=id,
         status="queued" if busy else "running",
-        documents=resolution.sha256s,
-        unparsed=resolution.unparsed,
+        documents=resolution.sha256s if resolution else [],
+        unparsed=resolution.unparsed if resolution else [],
         chunking=parameters.configurable(),
+        all=request.all,
+        total=files,
     )

@@ -25,6 +25,11 @@ def test_list_done_pages_over_the_done_ones(data_client: DataClient) -> None:
     assert (body["listed"], body["pages"], body["sha256s"]) == ("done", 2, ["a"])
 
 
+def test_list_all_pages_over_every_one(data_client: DataClient) -> None:
+    body = data_client([COUNTS], [{"id": "a"}, {"id": "c"}]).get("/progress/chunking?list=all&per_page=2").json()
+    assert (body["listed"], body["pages"], body["sha256s"]) == ("all", 3, ["a", "c"])  # 5 in pages of 2
+
+
 def test_an_unknown_list_is_422(data_client: DataClient) -> None:
     assert data_client().get("/progress/chunking?list=nope").status_code == 422
 

@@ -1,7 +1,7 @@
 """ExperimentRunner and ExperimentGraph (features 043 and 045), with fake ports: what an experiment takes, what it
 records apart from the official chunks, what stops it, and what a resume chunks again."""
 
-from chunking.domain import ExperimentGraph, ExperimentRunner, Parameters
+from chunking.domain import ExperimentGraph, ExperimentRunner, Parameters, Resolution
 from chunking.models import (
     UNPARSED,
     Chunk,
@@ -61,6 +61,12 @@ class Store:
     def missing(self, fingerprint: str, page: int | None, per_page: int | None) -> list[str]:
         return []
 
+    def parsed_documents(self) -> list[str]:
+        return sorted(self.parsed)
+
+    def parsed_count(self) -> int:
+        return len(self.parsed)
+
     def delete(self, id: str) -> bool:
         return False
 
@@ -86,8 +92,8 @@ class Chunks(Chunker):
         return [Chunk(0, "uno", "T\nuno", ["T"], [1], 3), Chunk(1, "dos", "T\ndos", ["T"], [2], 5)]
 
 
-def request(*sha256s: str, from_experiment: str | None = None) -> ExperimentRequest:
-    return ExperimentRequest("prueba", "", PARAMETERS, list(sha256s), from_experiment)
+def request(*sha256s: str, from_experiment: str | None = None, all: bool = False) -> ExperimentRequest:
+    return ExperimentRequest("prueba", "", PARAMETERS, list(sha256s), from_experiment, all)
 
 
 def test_resolve_takes_the_parsed_ones_once_and_sets_aside_the_others() -> None:
@@ -98,6 +104,32 @@ def test_resolve_takes_the_parsed_ones_once_and_sets_aside_the_others() -> None:
 def test_resolve_from_another_experiment_takes_its_documents() -> None:
     resolution = ExperimentRunner.resolve(Store(A, used=(A, C)), request(from_experiment="e0"))
     assert (resolution.sha256s, resolution.unparsed) == ([A], [C])
+
+
+class Unread(Store):
+    """Reading a document fails the test: listing the parsed ones must be enough."""
+
+    def document(self, sha256: str) -> ParsedDocument | None:
+        raise AssertionError(f"{sha256} was read")
+
+
+def test_resolve_with_all_takes_every_parsed_document_without_reading_them() -> None:
+    assert ExperimentRunner.resolve(Unread(B, A), request(all=True)) == Resolution([A, B], [])
+
+
+def test_a_resume_of_all_skips_what_it_already_chunked() -> None:
+    resolution, kept = ExperimentRunner.pending(Store(A, B, C), request(all=True), [DocumentUse(B, True, 2, [3, 5])])
+    assert (resolution.sha256s, [u.sha256 for u in kept]) == ([A, C], [B])
+
+
+def test_the_experiment_node_says_it_took_every_parsed_document() -> None:
+    properties = ExperimentGraph.experiment("e1", request(all=True), 2, "2026").nodes[0].properties
+    assert '"all": true' in str(properties["documentos"])
+
+
+def test_its_start_records_the_total_only_known_then() -> None:
+    assert '"files": 7' in str(ExperimentGraph.started("e1", "2026", 7).nodes[0].properties["progreso"])
+    assert "progreso" not in ExperimentGraph.started("e1", "2026").nodes[0].properties
 
 
 def test_a_document_is_recorded_with_its_sections_and_chunks_apart_from_the_official_ones() -> None:
@@ -142,7 +174,7 @@ def test_the_experiment_node_records_what_was_asked_and_how_it_ended() -> None:
     created = ExperimentGraph.experiment("e1", request(A, A), 1, "2026")
     properties = created.nodes[0].properties
     assert properties["estado"] == "queued" and '"max_tokens": 126' in str(properties["chunking"])
-    assert properties["documentos"] == f'{{"from_experiment": null, "sha256s": ["{A}"]}}'
+    assert properties["documentos"] == f'{{"all": false, "from_experiment": null, "sha256s": ["{A}"]}}'
 
 
 def test_an_experiment_with_a_failed_document_ends_partial() -> None:

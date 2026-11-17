@@ -24,6 +24,7 @@ class ExperimentRecord:
     results: ExperimentResults | None = None  # results_json, parsed
     started: str | None = None  # when its turn came
     parameters: ChunkingParameters | None = None  # chunking_json, parsed
+    all: bool = False  # it took every parsed JSON (feature 059): documents_json says "all": true
 
 
 @dataclass(frozen=True)

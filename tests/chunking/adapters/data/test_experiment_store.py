@@ -79,3 +79,21 @@ def test_a_resumed_document_replaces_what_its_previous_try_left(
     store.save(ExperimentGraph.document(experiment, A, CHUNKS[:1], None, 0.2))
     chunks = {id for label, id in fake_data.nodes if label == "EXP_CHUNK"}
     assert chunks == {ExperimentGraph.chunk_id(experiment, A, 0)}
+
+
+def test_the_documents_of_an_experiment_come_from_the_ids_of_its_exp_documento(
+    fake_data: FakeData, store: GraphExperimentStore, experiment: str
+) -> None:
+    for key in [k for k in fake_data.nodes if k[0] == "EXP_DOCUMENTO"]:
+        fake_data.nodes[key] = {}  # nothing is read from the node itself (feature 059)
+    assert sorted(store.documents(experiment)) == [A, B]
+
+
+def test_every_parsed_document_is_listed_a_page_at_a_time(
+    fake_data: FakeData, store: GraphExperimentStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("chunking.adapters.data.progress_client.GRAPH_PAGE_SIZE", 2)
+    for sha256, state in ((A, "parseado"), (B, "parcial"), ("c" * 64, "parseado"), ("d" * 64, "error")):
+        fake_data.nodes[("JSON", sha256)] = {"estado": state}
+    assert store.parsed_documents() == [A, B, "c" * 64]  # in two pages; the one in error isn't parsed
+    assert store.parsed_count() == 3

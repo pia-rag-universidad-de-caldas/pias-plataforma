@@ -11,13 +11,15 @@ from chunking.models import ExperimentProgress, ExperimentStatus
 
 @dataclass(frozen=True)
 class NewExperiment:
-    """Exactly one of `sha256s` (documents already parsed) and `from_experiment` (the documents of another one)."""
+    """Exactly one of `sha256s` (documents already parsed), `from_experiment` (the documents of another one) and
+    `all` (every parsed JSON data has when its turn comes, feature 059)."""
 
     __pydantic_config__ = STRICT
 
     name: Annotated[str, Field(min_length=1)]
     sha256s: list[Sha256] = field(default_factory=list)
     from_experiment: str | None = None
+    all: bool = False
     description: str = ""
     chunking: ChunkingBody = field(default_factory=ChunkingBody)
     simulate: bool = False  # only which documents would enter and which aren't parsed
@@ -27,9 +29,11 @@ class NewExperiment:
 class ExperimentStarted:
     id: str | None  # None with simulate
     status: Literal["queued", "running", "simulated"]
-    documents: list[str]  # the sha256s that enter
+    documents: list[str]  # the sha256s that enter; with `all`, empty: they are taken when its turn comes
     unparsed: list[str]  # those without a parse (sin_parseo): they don't enter
     chunking: dict[str, str | int | bool]  # the resolved configurable part
+    all: bool = False  # every parsed JSON (feature 059)
+    total: int = 0  # how many enter: len(documents), or with `all` the parsed JSON there are now
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,7 @@ class ExperimentSummary:
     created: str
     finished: str | None
     progress: ExperimentProgress
+    all: bool = False  # it took every parsed JSON (feature 059)
 
 
 @dataclass(frozen=True)
@@ -58,3 +63,4 @@ class ExperimentView:
     chunked: list[str]  # the sha256s chunked (what the pipeline hands to embeddings)
     results: JsonValue
     error: str | None
+    all: bool = False  # it took every parsed JSON (feature 059)

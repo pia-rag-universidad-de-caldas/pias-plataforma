@@ -35,8 +35,9 @@ A, B = "a" * 64, "b" * 64
 PARAMETERS = Parameters.resolve(RequestedChunking(), "2")
 
 
-def record(id: str, status: ExperimentStatus = ExperimentStatus.FINISHED) -> ExperimentRecord:
-    stored = ExperimentGraph.experiment(id, ExperimentRequest(id, "", PARAMETERS, [A, B]), 0, "").nodes[0].properties
+def record(id: str, status: ExperimentStatus = ExperimentStatus.FINISHED, all: bool = False) -> ExperimentRecord:
+    asked = ExperimentRequest(id, "", PARAMETERS, [] if all else [A, B], all=all)
+    stored = ExperimentGraph.experiment(id, asked, 0, "").nodes[0].properties
     return ExperimentRecord(
         id,
         id,
@@ -50,6 +51,7 @@ def record(id: str, status: ExperimentStatus = ExperimentStatus.FINISHED) -> Exp
         None,
         None,
         parameters=PARAMETERS,
+        all=all,
     )
 
 
@@ -61,12 +63,14 @@ class Store:
             "done": record("done"),
             "busy": record("busy", ExperimentStatus.RUNNING),
             "half": record("half", ExperimentStatus.PARTIAL),
+            "every": record("every", ExperimentStatus.INTERRUPTED, all=True),
         }
         self.saved: list[GraphBatch] = []
         self.config: ActiveConfig | None = None
         self.stored_runs: dict[str, ChunkingRun] = {}
         self.missing_asked: tuple[str, int | None, int | None] | None = None
         self.depending: dict[str, ExperimentDependents] = {}
+        self.parsed = 3  # parsed JSON data has (feature 059)
 
     def document(self, sha256: str) -> ParsedDocument | None:
         return ParsedDocument(sha256, "parseado", "p", "stored") if sha256 == A else None
@@ -92,6 +96,12 @@ class Store:
     def missing(self, fingerprint: str, page: int | None, per_page: int | None) -> list[str]:
         self.missing_asked = (fingerprint, page, per_page)
         return [A, B]
+
+    def parsed_documents(self) -> list[str]:
+        return [A] * self.parsed
+
+    def parsed_count(self) -> int:
+        return self.parsed
 
     def delete(self, id: str) -> bool:
         return self.records.pop(id, None) is not None
@@ -173,6 +183,9 @@ def test_health_only_asks_data(client: TestClient) -> None:
     [
         {"name": "x"},
         {"name": "x", "sha256s": [A], "from_experiment": "done"},
+        {"name": "x", "sha256s": [A], "all": True},
+        {"name": "x", "from_experiment": "done", "all": True},
+        {"name": "x", "all": False},
         {"name": "x", "sha256s": [A], "chunking": {"chunker": "page", "max_tokens": 64}},
         {"name": "x", "sha256s": [A], "plan": {}},
     ],
@@ -198,6 +211,53 @@ def test_an_experiment_is_stored_and_put_in_line(client: TestClient, store: Stor
     answer = client.post("/experiments", json={"name": "x", "sha256s": [A], "chunking": {"chunker": "hierarchical"}})
     assert answer.status_code == 202 and launched == [answer.json()["id"]]
     assert store.saved[0].nodes[0].properties["nombre"] == "x"
+
+
+@pytest.fixture
+def lines(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    """The arguments of what would have been put in line (feature 059: the resolution, or None)."""
+    found: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(import_module("chunking.api.routes.experiments"), "launch", lambda *args: found.append(args))
+    return found
+
+
+def test_simulating_an_experiment_of_every_document_only_counts(client: TestClient, store: Store) -> None:
+    answer = client.post("/experiments", json={"name": "x", "all": True, "simulate": True})
+    assert answer.status_code == 200
+    body = answer.json()
+    assert (body["all"], body["total"], body["documents"], body["unparsed"]) == (True, 3, [], [])
+    assert store.saved == []
+
+
+def test_an_experiment_of_every_document_takes_them_when_its_turn_comes(
+    client: TestClient, store: Store, lines: list[tuple[Any, ...]]
+) -> None:
+    answer = client.post("/experiments", json={"name": "x", "all": True})
+    assert answer.status_code == 202 and answer.json()["total"] == 3
+    [(_, _, id, _, _, request, resolution)] = lines
+    assert (id, request.all, resolution) == (answer.json()["id"], True, None)
+    assert '"all": true' in str(store.saved[0].nodes[0].properties["documentos"])
+
+
+def test_an_experiment_of_every_document_without_any_parsed_is_409(client: TestClient, store: Store) -> None:
+    store.parsed = 0
+    assert client.post("/experiments", json={"name": "x", "all": True}).status_code == 409
+
+
+def test_an_experiment_of_every_document_says_so(client: TestClient) -> None:
+    assert client.get("/experiments/every").json()["all"] is True
+    assert client.get("/experiments/done").json()["all"] is False
+    assert {e["id"]: e["all"] for e in client.get("/experiments").json()}["every"] is True
+
+
+def test_resuming_an_experiment_of_every_document_takes_them_again_when_its_turn_comes(
+    client: TestClient, store: Store, lines: list[tuple[Any, ...]]
+) -> None:
+    answer = client.post("/experiments/every/resume")
+    assert answer.status_code == 202
+    assert (answer.json()["all"], answer.json()["documents"], answer.json()["total"]) == (True, [], 3)
+    [arguments] = lines
+    assert (arguments[5].all, arguments[6], arguments[7]) == (True, None, [])
 
 
 def test_an_experiment_from_one_that_doesnt_exist_is_404(client: TestClient) -> None:

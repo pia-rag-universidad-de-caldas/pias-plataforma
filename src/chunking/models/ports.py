@@ -74,7 +74,21 @@ class MissingDocuments(Protocol):
         ...
 
 
-class ExperimentStore(DocumentStore, MissingDocuments, Protocol):
+class ParsedDocuments(Protocol):
+    """Every parsed JSON data has (GET /progress/chunking?list=all, feature 059): what an experiment of the whole
+    corpus takes."""
+
+    def parsed_documents(self) -> list[str]:
+        """Their sha256s, ordered by sha256, read a page at a time (only the ids: each document is read when it is
+        chunked)."""
+        ...
+
+    def parsed_count(self) -> int:
+        """How many there are now, without listing them."""
+        ...
+
+
+class ExperimentStore(DocumentStore, MissingDocuments, ParsedDocuments, Protocol):
     """The experiment record in the graph (through data)."""
 
     def experiment(self, id: str) -> ExperimentRecord | None: ...

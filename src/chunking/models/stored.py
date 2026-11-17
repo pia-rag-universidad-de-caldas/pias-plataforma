@@ -85,7 +85,7 @@ class ExperimentProperties(TypedDict, total=False):
     iniciado_en: str  # when its turn came: it may have been queued since creado_en
     estado: str  # ExperimentStatus
     progreso: str  # ExperimentProgress as JSON
-    documentos: str  # the sha256s asked for (or from_experiment), as JSON
+    documentos: str  # the sha256s asked for (or from_experiment, or all: feature 059), as JSON
     chunking: str  # ChunkingParameters as JSON
     terminado_en: str | None  # None while it runs again (resume)
     resultados: str  # ExperimentResults as JSON

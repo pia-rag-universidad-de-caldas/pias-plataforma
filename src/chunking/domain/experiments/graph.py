@@ -59,7 +59,13 @@ class ExperimentGraph:
 
     @staticmethod
     def documents_json(request: ExperimentRequest) -> str:
-        return _json({"sha256s": list(dict.fromkeys(request.sha256s)), "from_experiment": request.from_experiment})
+        return _json(
+            {
+                "sha256s": list(dict.fromkeys(request.sha256s)),
+                "from_experiment": request.from_experiment,
+                "all": request.all,
+            }
+        )
 
     @staticmethod
     def experiment(id: str, request: ExperimentRequest, files: int, at: str) -> GraphBatch:
@@ -75,9 +81,11 @@ class ExperimentGraph:
         return GraphBatch([GraphNode(ExperimentGraph.experiment_key(id), properties)], [])
 
     @staticmethod
-    def started(id: str, at: str) -> GraphBatch:
-        """Its turn came."""
+    def started(id: str, at: str, files: int | None = None) -> GraphBatch:
+        """Its turn came. `files`: how many documents it takes, when only now it is known (`all`, feature 059)."""
         properties = ExperimentProperties(estado=ExperimentStatus.RUNNING.value, iniciado_en=at)
+        if files is not None:
+            properties["progreso"] = _json(asdict(ExperimentProgress(files=files)))
         return GraphBatch([GraphNode(ExperimentGraph.experiment_key(id), properties, NodeWrite.MERGE)], [])
 
     @staticmethod

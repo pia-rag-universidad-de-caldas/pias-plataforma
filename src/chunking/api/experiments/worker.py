@@ -14,6 +14,8 @@ from chunking.models import (
     ExperimentProgress,
     ExperimentRequest,
     ExperimentResults,
+    ExperimentStore,
+    SinkError,
 )
 from common.clock import now
 from common.logs import brief
@@ -34,6 +36,12 @@ def _log_end(id: str, outcome: ExperimentOutcome) -> None:
         LOG.info("experiment %s ended %s: %s", id, "partial" if done.errors else "finished", counters)
 
 
+def _taken(store: ExperimentStore, request: ExperimentRequest, id: str) -> tuple[Resolution, list[DocumentUse]]:
+    """What an experiment of every parsed JSON takes when its turn comes (feature 059): all of them now, but those it
+    already chunked (a resume) stay as they are."""
+    return ExperimentRunner.pending(store, request, store.uses(id))
+
+
 def launch(
     queue: WorkQueue,
     registry: ExperimentRegistry,
@@ -41,26 +49,35 @@ def launch(
     open_session: Callable[[], HttpSession],
     chunker: Chunker,
     request: ExperimentRequest,
-    resolution: Resolution,
+    resolution: Resolution | None,
     kept: Sequence[DocumentUse] = (),
 ) -> None:
     """Puts the experiment (already registered and stored) in line; one HTTP session for all of it. `kept`: on a
-    resume, what it already chunked."""
+    resume, what it already chunked. `resolution` None (feature 059, `all`): the documents are taken when its turn
+    comes, skipping those it already chunked."""
 
     def execute() -> None:
         try:
             with open_session() as session:
                 store = session.experiments
                 at = now()
-                store.save(ExperimentGraph.started(id, at))
+                try:
+                    planned, done = (resolution, kept) if resolution is not None else _taken(store, request, id)
+                except SinkError as down:  # data down when its turn came: it ends failed, having chunked nothing
+                    LOG.error("experiment %s could not take its documents: %s", id, brief(str(down)))
+                    empty = ExperimentResults(0, 0, 0, 0, 0, None, 0.0, [], [])
+                    store.save(ExperimentGraph.finish(id, empty, ExperimentProgress(), str(down), now()))
+                    return
+                files = len(planned.sha256s) + len(done) if resolution is None else None
+                store.save(ExperimentGraph.started(id, at, files))
                 registry.begin(id, at)
                 LOG.info("experiment %s started", id)
                 try:
                     outcome = ExperimentRunner.run(
-                        store, chunker, id, request, resolution, lambda progress: registry.progress(id, progress), kept
+                        store, chunker, id, request, planned, lambda progress: registry.progress(id, progress), done
                     )
                 except Exception as error:  # a bug must not leave the experiment "running"
-                    empty = ExperimentResults(0, 0, 0, len(resolution.unparsed), 0, None, 0.0, [], [])
+                    empty = ExperimentResults(0, 0, 0, len(planned.unparsed), 0, None, 0.0, [], [])
                     outcome = ExperimentOutcome(empty, ExperimentProgress(), f"{type(error).__name__}: {error}")
                     LOG.exception("experiment %s broke", id)
                 _log_end(id, outcome)

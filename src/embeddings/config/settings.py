@@ -50,4 +50,6 @@ FINGERPRINT_BATCH = 200  # JSON nodes per batch when a model's fingerprints are 
 CHUNKED_KEY = "estado_chunking"
 CHUNKED = "fragmentado"  # its value when the document is chunked
 FINISHED_EXPERIMENT = "finished"  # EXPERIMENTO.estado of a chunking experiment that ended well
+# What a chunking experiment must be to embed it: finished, or partial (some document failed; feature 059)
+EMBEDDABLE_EXPERIMENTS = frozenset({FINISHED_EXPERIMENT, "partial"})
 ACTIVE_CONFIG_ID = "embeddings"  # the CONFIG_OFICIAL node of this module (chunking's is `activa`)

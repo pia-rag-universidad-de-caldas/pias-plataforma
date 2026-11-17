@@ -18,6 +18,9 @@ GET {{base}}/progress/chunking
 ### chunking · los que ya tienen chunks
 GET {{base}}/progress/chunking?list=done&page=1&per_page=50
 
+### chunking · todos los JSON parseados, hechos o no (059: lo que toma un experimento de todo el corpus)
+GET {{base}}/progress/chunking?list=all&page=1&per_page=50
+
 ### chunking · con la huella de la configuración activa (la de GET /chunking/config): uno chunkeado con otra, o sobre un
 # parseo anterior, cuenta como faltante. Es lo que toma POST /chunking/runs sin sha256s
 GET {{base}}/progress/chunking?fingerprint=<fingerprint>

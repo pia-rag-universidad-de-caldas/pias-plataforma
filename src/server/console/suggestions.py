@@ -278,9 +278,10 @@ class Suggester:
         return self._missing("embeddings", [("property", property)], "sin embeber")
 
     def finished_experiments(self, operation: Operation, values: Mapping[str, str]) -> list[Suggestion]:
-        """The chunking experiments whose chunks an embeddings experiment can take: the finished ones."""
-        found = [s for s in self.experiments(operation, values) if "finished" in s.detail]
-        self._source += ", solo los terminados"
+        """The chunking experiments whose chunks an embeddings experiment can take: the finished ones and (feature
+        059) the partial ones."""
+        found = [s for s in self.experiments(operation, values) if "finished" in s.detail or "partial" in s.detail]
+        self._source += ", solo los terminados o parciales"
         return found
 
     def embedding_runs(self, _: Operation, __: Mapping[str, str]) -> list[Suggestion]:

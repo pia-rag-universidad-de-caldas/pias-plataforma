@@ -79,21 +79,19 @@ class HttpChunkSource:
         raw = self._data.node(L.EXPERIMENTO, experiment, ("progreso", "resultados", "documentos", "chunking"))
         return None if raw is None else to.text(raw, "estado") or "unknown"
 
-    def experiment_chunks(self, experiment: str) -> dict[str, list[EmbeddableChunk]]:
-        """EXPERIMENTO → EXP_DOCUMENTO → EXP_SECCION → EXP_CHUNK (feature 055 part b): one more request per document
-        than JSON → SECCION → FRAGMENTOS."""
-        by_document: dict[str, list[Ordered]] = {}
-        for document in self._data.outgoing(L.EXPERIMENTO, experiment, R.EXP_TIENE_DOCUMENTO):
-            for section in self._data.outgoing(L.EXP_DOCUMENTO, document, R.EXP_TIENE_SECCION):
-                raw = self._data.node(L.EXP_SECCION, section)
-                sha256 = None if raw is None else to.text(raw, "sha256")
-                if raw is not None and sha256:
-                    found = self._chunks(section, _order(raw, "orden"), L.EXP_SECCION, L.EXP_CHUNK)
-                    by_document.setdefault(sha256, []).extend(found)
-        return {
-            sha256: [c for _, _, c in sorted(found, key=lambda item: item[:2])]
-            for sha256, found in sorted(by_document.items())
-        }
+    def experiment_documents(self, experiment: str) -> list[str]:
+        """From the ids of its EXP_DOCUMENTO (<experiment>:<sha256>, feature 055 part b): one request."""
+        found = self._data.outgoing(L.EXPERIMENTO, experiment, R.EXP_TIENE_DOCUMENTO)
+        return sorted({id.rsplit(":", 1)[-1] for id in found})
+
+    def experiment_document_chunks(self, experiment: str, sha256: str) -> list[EmbeddableChunk]:
+        """EXP_DOCUMENTO → EXP_SECCION → EXP_CHUNK: one request more than JSON → SECCION → FRAGMENTOS."""
+        found: list[Ordered] = []
+        for section in self._data.outgoing(L.EXP_DOCUMENTO, f"{experiment}:{sha256}", R.EXP_TIENE_SECCION):
+            raw = self._data.node(L.EXP_SECCION, section)
+            if raw is not None:
+                found += self._chunks(section, _order(raw, "orden"), L.EXP_SECCION, L.EXP_CHUNK)
+        return [c for _, _, c in sorted(found, key=lambda item: item[:2])]
 
     def _parsed(self) -> list[tuple[str, Mapping[str, Json]]]:
         return list(self._data.nodes(L.JSON, PARSED))

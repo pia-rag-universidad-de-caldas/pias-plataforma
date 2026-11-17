@@ -206,6 +206,45 @@ def test_an_experiment_over_an_unfinished_one_is_409(client: TestClient, fake_da
     assert client.post("/experiments", json={"chunking_experiment": "c1", "model": DEFAULT_MODEL}).status_code == 409
 
 
+def test_an_experiment_over_a_partial_one_embeds_what_it_chunked(client: TestClient, fake_data: FakeData) -> None:
+    chunked_document(fake_data, A, [["uno"]], experiment="c1")
+    fake_data.nodes[("EXPERIMENTO", "c1")]["estado"] = "partial"  # feature 059
+    started = client.post("/experiments", json={"chunking_experiment": "c1", "model": DEFAULT_MODEL})
+    assert started.status_code == 202
+    assert wait(client, f"/experiments/{started.json()['id']}")["embedded"] == [A]
+
+
+@pytest.mark.integration
+def test_scenario_several_experiments_over_one_chunking_experiment_coexist_and_are_listed_by_it(
+    client: TestClient, fake_data: FakeData
+) -> None:
+    chunked_document(fake_data, A, [["uno", "dos"]], experiment="c1")
+    chunked_document(fake_data, B, [["tres"]], experiment="c2")
+    ids = []
+    for chunking, model in (("c1", DEFAULT_MODEL), ("c1", E5), ("c1", DEFAULT_MODEL), ("c2", DEFAULT_MODEL)):
+        started = client.post("/experiments", json={"chunking_experiment": chunking, "model": model})
+        assert started.status_code == 202
+        ids.append(wait(client, f"/experiments/{started.json()['id']}")["id"])
+    listed = client.get("/experiments", params={"chunking_experiment": "c1"}).json()
+    assert sorted(e["id"] for e in listed) == sorted(ids[:3])
+    assert len(client.get("/experiments").json()) == 4
+    e5 = next(e for e in listed if e["id"] == ids[1])
+    assert (e5["model"], e5["dimensions"], e5["max_tokens"]) == (E5, MODELS[E5].dimensions, MODELS[E5].default_tokens)
+    assert (e5["documents"], e5["chunks"], e5["status"], e5["chunking_experiment"]) == (1, 2, "finished", "c1")
+    assert e5["config"]["model"] == E5  # what was there before stays
+    embeds = {id for label, id in fake_data.nodes if label == "EXP_EMBED"}
+    assert {f"{id}:c1:{A}:0" for id in ids[:3]} <= embeds  # the same model twice: a vector each
+    assert client.delete(f"/experiments/{ids[0]}").status_code == 204
+    assert f"{ids[2]}:c1:{A}:0" in {id for label, id in fake_data.nodes if label == "EXP_EMBED"}
+
+
+def test_an_experiment_says_its_model_and_dimensions(client: TestClient, fake_data: FakeData) -> None:
+    chunked_document(fake_data, A, [["uno"]], experiment="c1")
+    id = client.post("/experiments", json={"chunking_experiment": "c1", "model": DEFAULT_MODEL}).json()["id"]
+    found = wait(client, f"/experiments/{id}")
+    assert (found["model"], found["dimensions"]) == (DEFAULT_MODEL, MODELS[DEFAULT_MODEL].dimensions)
+
+
 @pytest.mark.parametrize("body", [{"model": "other/model"}, {"model": DEFAULT_MODEL, "max_tokens": 100_000}])
 def test_an_experiment_with_a_model_or_limit_that_does_not_fit_is_422(client: TestClient, body: Json) -> None:
     assert client.post("/experiments", json={"chunking_experiment": "c1", **body}).status_code == 422

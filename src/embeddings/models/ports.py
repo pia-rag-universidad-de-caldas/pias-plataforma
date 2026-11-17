@@ -40,8 +40,14 @@ class ChunkSource(Protocol):
         """The estado of a chunking EXPERIMENTO; None if there is none with that id."""
         ...
 
-    def experiment_chunks(self, experiment: str) -> dict[str, list[EmbeddableChunk]]:
-        """EXP_CHUNK under EXPERIMENTO → EXP_SECCION, by sha256 (in order); empty if it has none."""
+    def experiment_documents(self, experiment: str) -> list[str]:
+        """The sha256s of the documents of a chunking experiment (its EXP_DOCUMENTO), ordered; empty if it has none.
+        Only the ids (feature 059: one of the whole corpus has thousands): their chunks are read one at a time."""
+        ...
+
+    def experiment_document_chunks(self, experiment: str, sha256: str) -> list[EmbeddableChunk]:
+        """EXP_CHUNK under that EXP_DOCUMENTO → EXP_SECCION, by section order and index; empty if it has none (the
+        document failed in chunking)."""
         ...
 
     def fingerprint_counts(self) -> dict[str, int]:

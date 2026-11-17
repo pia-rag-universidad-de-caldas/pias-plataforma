@@ -45,8 +45,11 @@ def test_the_chunks_of_an_experiment_by_document(fake_data: FakeData) -> None:
     chunked_document(fake_data, "a", [["uno"], ["dos"]], experiment="c1")
     chunked_document(fake_data, "b", [["tres"]], experiment="c1")
     with session(fake_data) as s:
-        found = s.source.experiment_chunks("c1")
+        found = {
+            sha256: s.source.experiment_document_chunks("c1", sha256) for sha256 in s.source.experiment_documents("c1")
+        }
         assert s.source.experiment_status("c1") == "finished" and s.source.experiment_status("x") is None
+        assert s.source.experiment_document_chunks("c1", "z") == []  # no such document in it
     assert {sha256: [c.text for c in chunks] for sha256, chunks in found.items()} == {
         "a": ["t0\nuno", "t1\ndos"],
         "b": ["t0\ntres"],

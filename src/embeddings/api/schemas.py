@@ -1,13 +1,13 @@
 """Bodies of the requests and answers (keys in English, like data and chunking). A response that already is an
 embeddings.models model (EmbeddingRun) is used as it is. An unknown key is a 422, never ignored."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
-from embeddings.config import MAX_PER_PAGE, MAX_TEXT, MAX_TEXTS
-from embeddings.models import ConfigOrigin
+from embeddings.config import MAX_PER_PAGE, MAX_TEXT, MAX_TEXTS, MODELS
+from embeddings.models import ConfigOrigin, EmbeddingRun
 
 STRICT = ConfigDict(extra="forbid")
 type Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]  # lowercase hex, as ingesta stores it
@@ -126,3 +126,27 @@ class TextVectors:
     index: str  # the FRAGMENTOS index of that model (the official chunks)
     experiment_index: str  # the EXP_EMBED one (the vectors of embeddings experiments, feature 055)
     vectors: list[list[float]]
+
+
+@dataclass(frozen=True)
+class ExperimentView(EmbeddingRun):
+    """An experiment as GET /experiments[/{id}] answers it (feature 059): everything of its EmbeddingRun, as before,
+    and on top what the front shows to choose among the experiments over one chunking experiment."""
+
+    model: str = ""  # config.model
+    dimensions: int = 0  # of the model's vectors; 0 if the model is no longer served
+    max_tokens: int = 0  # config.max_tokens
+    documents: int = 0  # documents with vectors (progress.embedded)
+    chunks: int = 0  # vectors calculated (progress.chunks)
+
+    @staticmethod
+    def of(run: EmbeddingRun) -> "ExperimentView":
+        spec = MODELS.get(run.config.model)
+        return ExperimentView(
+            **{f.name: getattr(run, f.name) for f in fields(EmbeddingRun)},
+            model=run.config.model,
+            dimensions=spec.dimensions if spec else 0,
+            max_tokens=run.config.max_tokens,
+            documents=run.progress.embedded,
+            chunks=run.progress.chunks,
+        )

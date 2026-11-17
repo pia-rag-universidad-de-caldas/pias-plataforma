@@ -260,11 +260,18 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ),
     ("embeddings", "POST", "/experiments"): Text(
         "lanzar experimento",
-        "Embebe los EXP_CHUNK de un experimento de chunking terminado con un modelo y un límite, un EXP_EMBED por "
-        "chunk (varios experimentos sobre los mismos chunks conviven), sin tocar lo oficial. Con simulate solo cuenta.",
+        "Embebe los EXP_CHUNK de un experimento de chunking terminado (o parcial) con un modelo y un límite, un "
+        "EXP_EMBED por chunk (varios experimentos sobre los mismos chunks conviven, también con el mismo modelo), sin "
+        "tocar lo oficial. Con simulate solo cuenta.",
     ),
-    ("embeddings", "GET", "/experiments"): Text("listar experimentos", "También los de antes de reiniciar."),
-    ("embeddings", "GET", "/experiments/{id}"): Text("ver experimento", "Modelo, límite, avance y fallos."),
+    ("embeddings", "GET", "/experiments"): Text(
+        "listar experimentos",
+        "También los de antes de reiniciar, con su modelo, dimensiones y límite; con chunking_experiment, solo los de "
+        "ese experimento de chunking.",
+    ),
+    ("embeddings", "GET", "/experiments/{id}"): Text(
+        "ver experimento", "Modelo, dimensiones, límite, avance y fallos."
+    ),
     ("embeddings", "DELETE", "/experiments/{id}"): Text(
         "borrar experimento",
         "Borra su registro y sus EXP_EMBED; los chunks y los vectores de otros quedan. 409 si una corrida del "
@@ -325,8 +332,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("chunking", "GET", "/experiments"): Text("listar experimentos", "Todos los experimentos del grafo."),
     ("chunking", "POST", "/experiments"): Text(
         "lanzar experimento",
-        "Chunkea con Docling los documentos parseados elegidos (sha256) con una configuración; queda en etiquetas "
-        "EXP_*, sin tocar lo oficial. Con simulate solo dice cuáles entrarían.",
+        "Chunkea con Docling los documentos parseados elegidos (sha256s, los de from_experiment o, con all, todos "
+        "los parseados cuando le llega el turno) con una configuración; queda en etiquetas EXP_*, sin tocar lo "
+        "oficial. Con simulate solo dice cuáles (o, con all, cuántos) entrarían.",
     ),
     ("chunking", "GET", "/experiments/{id}"): Text(
         "ver experimento", "Configuración, progreso, resultados y qué documentos chunkeó."
@@ -341,7 +349,8 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ),
     ("chunking", "POST", "/experiments/{id}/resume"): Text(
         "retomar experimento",
-        "Uno parcial, fallido o interrumpido: chunkea con su configuración solo los documentos que no alcanzó.",
+        "Uno parcial, fallido o interrumpido: chunkea con su configuración solo los documentos que no alcanzó (uno "
+        "de todo el corpus vuelve a tomar los parseados y salta lo hecho).",
     ),
     ("chunking", "GET", "/config"): Text("ver configuración", "La activa, de dónde salió y lo que es fijo."),
     ("chunking", "PUT", "/config"): Text("reemplazar configuración", "Lo no enviado toma el valor por defecto."),

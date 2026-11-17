@@ -17,7 +17,7 @@ from embeddings.api.history import detail, stored_run, stored_runs
 from embeddings.api.responses import DOWN, INVALID, error
 from embeddings.api.routes.config import config_view
 from embeddings.api.routes.runs import SIMULATION
-from embeddings.api.schemas import ConfigView, NewExperiment
+from embeddings.api.schemas import ConfigView, ExperimentView, NewExperiment
 from embeddings.api.work_queue import LINE_FULL
 from embeddings.api.worker import launch
 from embeddings.domain import ExperimentRunner, RunEvents, UnfinishedExperiment, UnknownExperiment
@@ -50,8 +50,8 @@ def _found(registry: Registry, stored: StoredRuns, id: str) -> EmbeddingRun:
     responses=DOWN
     | INVALID
     | NOT_FOUND
-    | error(409, "the line is full, or the chunking experiment didn't finish")
-    | {200: {"model": EmbeddingRun, "description": "simulate: what it would do, nothing stored"}},
+    | error(409, "the line is full, or the chunking experiment didn't end (finished or partial)")
+    | {200: {"model": ExperimentView, "description": "simulate: what it would do, nothing stored"}},
 )
 def start_experiment(
     settings: Settings,
@@ -63,10 +63,11 @@ def start_experiment(
     stored: StoredRuns,
     new: NewExperiment,
     response: Response,
-) -> EmbeddingRun:
+) -> ExperimentView:
     """Puts the experiment in line and answers at once (`queued` if something else runs). The chunking experiment
-    must be finished; each of its chunks gets an EXP_EMBED of this experiment with its vector (feature 055: two
-    experiments over the same chunks keep a vector each). A chunk longer than the limit fails its document."""
+    must have ended (finished or, feature 059, partial: what it chunked); each of its chunks gets an EXP_EMBED of
+    this experiment with its vector (feature 055: two experiments over the same chunks keep a vector each, even with
+    the same model). A chunk longer than the limit fails its document."""
     if not embedder.available():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MISSING)
     if queue.full and not new.simulate:
@@ -94,7 +95,9 @@ def start_experiment(
     if new.simulate:
         response.status_code = status.HTTP_200_OK
         progress = ExperimentRunner.run(source, vectors, embedder, config, request.chunking_experiment, True)
-        return replace(run, id=SIMULATION, status=RunStatus.FINISHED, finished=now(), progress=progress)
+        return ExperimentView.of(
+            replace(run, id=SIMULATION, status=RunStatus.FINISHED, finished=now(), progress=progress)
+        )
     stored.save(EXPERIMENT, id, run.status.value, run.requested, detail(run))  # before answering: GET finds it
     stored.link(id, request.chunking_experiment)
     registry.add(run)
@@ -105,12 +108,10 @@ def start_experiment(
         )
 
     launch(queue, registry, id, settings.session, work)
-    return registry.get(id) or run
+    return ExperimentView.of(registry.get(id) or run)
 
 
-@router.get("", responses=DOWN)
-def list_experiments(registry: Registry, stored: StoredRuns) -> list[EmbeddingRun]:
-    """Every experiment, past server sessions included, newest first. If data doesn't answer, those of this one."""
+def _all(registry: Registry, stored: StoredRuns) -> list[EmbeddingRun]:
     live = registry.all(EXPERIMENT)
     known = {run.id for run in live}
     try:
@@ -120,10 +121,26 @@ def list_experiments(registry: Registry, stored: StoredRuns) -> list[EmbeddingRu
     return sorted([*live, *past], key=lambda run: run.requested, reverse=True)
 
 
+@router.get("", responses=DOWN)
+def list_experiments(
+    registry: Registry,
+    stored: StoredRuns,
+    chunking_experiment: Annotated[
+        str | None, Query(description="only those over the chunks of this chunking experiment (feature 059)")
+    ] = None,
+) -> list[ExperimentView]:
+    """Every experiment, past server sessions included, newest first (or only those over one chunking experiment:
+    several, one per model or even the same model twice, coexist). If data doesn't answer, those of this one."""
+    found = _all(registry, stored)
+    if chunking_experiment is not None:
+        found = [run for run in found if run.chunking_experiment == chunking_experiment]
+    return [ExperimentView.of(run) for run in found]
+
+
 @router.get("/{id}", responses=DOWN | NOT_FOUND)
-def read_experiment(registry: Registry, stored: StoredRuns, id: str) -> EmbeddingRun:
-    """Its configuration, progress and failures; `embedded` says which sha256s got vectors."""
-    return _found(registry, stored, id)
+def read_experiment(registry: Registry, stored: StoredRuns, id: str) -> ExperimentView:
+    """Its configuration, model, dimensions, progress and failures; `embedded` says which sha256s got vectors."""
+    return ExperimentView.of(_found(registry, stored, id))
 
 
 @router.delete(

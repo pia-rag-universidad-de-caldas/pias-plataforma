@@ -29,6 +29,7 @@ TEMPLATES: dict[tuple[str, str, str], JsonValue] = {
         "name": "prueba",
         "description": "",
         "sha256s": [],
+        "all": False,
         "chunking": {"chunker": "hybrid", "max_tokens": 126},
         "simulate": True,
     },

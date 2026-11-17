@@ -5,7 +5,15 @@ from fakes import FakeChunkSource, FakeEmbedder, FakeVectorSink
 
 from embeddings.config import DEFAULT_MODEL
 from embeddings.domain import ExperimentRunner, UnfinishedExperiment, UnknownExperiment
-from embeddings.models import ConfigOrigin, EmbeddableChunk, ExperimentRequest, GraphLabel, InvalidLimit, NodeKey
+from embeddings.models import (
+    ConfigOrigin,
+    EmbeddableChunk,
+    ExperimentRequest,
+    GraphBatch,
+    GraphLabel,
+    InvalidLimit,
+    NodeKey,
+)
 
 REQUEST = ExperimentRequest("c1", DEFAULT_MODEL, 6)
 
@@ -40,9 +48,45 @@ def test_a_chunking_experiment_that_does_not_exist_is_unknown() -> None:
         ExperimentRunner.check(FakeChunkSource(), "c1")
 
 
-def test_a_chunking_experiment_that_did_not_finish_is_refused() -> None:
+@pytest.mark.parametrize("status", ["queued", "running", "failed", "interrupted"])
+def test_a_chunking_experiment_that_did_not_end_well_is_refused(status: str) -> None:
     with pytest.raises(UnfinishedExperiment):
-        ExperimentRunner.check(source_with({}, status="running"), "c1")
+        ExperimentRunner.check(source_with({}, status=status), "c1")
+
+
+def test_a_partial_chunking_experiment_can_be_embedded() -> None:
+    ExperimentRunner.check(source_with({}, status="partial"), "c1")  # what it chunked (feature 059)
+
+
+def test_it_reads_the_chunks_of_one_document_at_a_time() -> None:
+    source = source_with({"b": [EmbeddableChunk("c1:b:0", "dos")], "a": [EmbeddableChunk("c1:a:0", "uno")]})
+    reads: list[tuple[str, int]] = []
+
+    class Watched(FakeVectorSink):
+        def save(self, batch: GraphBatch) -> None:
+            reads.append((source.experiment_reads[-1], len(source.experiment_reads)))
+            super().save(batch)
+
+    ExperimentRunner.run(source, Watched(), FakeEmbedder(), ExperimentRunner.config(REQUEST, "e1"), "c1")
+    assert reads == [("a", 1), ("b", 2)]  # each document is saved before the next one is read
+
+
+def test_a_document_without_chunks_is_skipped() -> None:
+    source = source_with({"a": [EmbeddableChunk("c1:a:0", "uno")], "b": []})
+    progress = ExperimentRunner.run(
+        source, FakeVectorSink(), FakeEmbedder(), ExperimentRunner.config(REQUEST, "e1"), "c1"
+    )
+    assert (progress.total, progress.embedded, progress.skipped, progress.done) == (2, 1, 1, 2)
+
+
+def test_two_experiments_over_the_same_chunks_keep_a_vector_each_even_with_the_same_model() -> None:
+    source = source_with({"a": [EmbeddableChunk("c1:a:0", "uno")]})
+    sink = FakeVectorSink()
+    for id in ("e1", "e2"):
+        ExperimentRunner.run(source, sink, FakeEmbedder(), ExperimentRunner.config(REQUEST, id), "c1")
+    ids = [n.key.id for batch in sink.batches for n in batch.nodes]
+    assert ids == ["e1:c1:a:0", "e2:c1:a:0"]
+    assert ExperimentRunner.cleared("e1").replace_from == NodeKey(GraphLabel.EXP_EMBEDDINGS, "e1")  # not e2's
 
 
 def test_a_long_chunk_fails_only_its_document() -> None:

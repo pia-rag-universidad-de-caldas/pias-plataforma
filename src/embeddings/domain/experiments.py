@@ -5,7 +5,7 @@ official JSON nor compares fingerprints (each experiment is calculated whole).""
 from dataclasses import replace
 
 from common.clock import now
-from embeddings.config import FINISHED_EXPERIMENT
+from embeddings.config import EMBEDDABLE_EXPERIMENTS
 from embeddings.models import (
     ChunkSource,
     ConfigOrigin,
@@ -32,7 +32,7 @@ class UnknownExperiment(LookupError):
 
 
 class UnfinishedExperiment(Exception):
-    """The chunking experiment didn't finish (it runs, failed or was interrupted): 409."""
+    """The chunking experiment didn't end well (it waits, runs, failed or was interrupted): 409."""
 
 
 class ExperimentRunner:
@@ -44,12 +44,16 @@ class ExperimentRunner:
 
     @staticmethod
     def check(source: ChunkSource, chunking_experiment: str) -> None:
-        """UnknownExperiment or UnfinishedExperiment: its chunks are only taken once it finished."""
+        """UnknownExperiment or UnfinishedExperiment: its chunks are only taken once it ended, finished or partial
+        (feature 059: in one of the whole corpus a single failed document makes it partial; what it chunked is
+        embedded)."""
         status = source.experiment_status(chunking_experiment)
         if status is None:
             raise UnknownExperiment(f"there is no chunking experiment {chunking_experiment!r}")
-        if status != FINISHED_EXPERIMENT:
-            raise UnfinishedExperiment(f"the chunking experiment {chunking_experiment!r} is {status}, not finished")
+        if status not in EMBEDDABLE_EXPERIMENTS:
+            raise UnfinishedExperiment(
+                f"the chunking experiment {chunking_experiment!r} is {status}, not finished nor partial"
+            )
 
     @staticmethod
     def run(
@@ -61,13 +65,19 @@ class ExperimentRunner:
         simulate: bool = False,
         events: RunEvents | None = None,
     ) -> RunProgress:
-        """UpstreamDown goes through; a document that fails, only that document."""
+        """UpstreamDown goes through; a document that fails, only that document. One document at a time (feature 059:
+        only the ids of all of them are in memory); one without chunks (it failed in chunking) is skipped."""
         events = events or RunEvents()
-        documents = source.experiment_chunks(chunking_experiment)
+        documents = source.experiment_documents(chunking_experiment)
         progress = RunProgress(total=len(documents))
         if not simulate:
             sink.ensure_index(vector_index(GraphLabel.EXP_EMBED, config.model))
-        for sha256, chunks in documents.items():
+        for sha256 in documents:
+            chunks = source.experiment_document_chunks(chunking_experiment, sha256)
+            if not chunks:
+                progress = replace(progress, skipped=progress.skipped + 1)
+                events.progress(progress)
+                continue
             try:
                 if simulate:
                     check_lengths(embedder, config.model, config.max_tokens, chunks)

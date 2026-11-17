@@ -98,6 +98,51 @@ test("compact drops the empty values", () => {
   assert.deepEqual(compact({ a: "", b: null, c: [], d: 0, e: "x" }), { d: 0, e: "x" });
 });
 
+test("targets asks consultas where a question can search", async () => {
+  const fake = fakeFetch(200, { official: [], experiments: [] });
+  await createApi({ fetch: fake.send }).targets();
+  assert.deepEqual([fake.calls[0].url, fake.calls[0].method], ["/consultas/targets", "GET"]);
+});
+
+test("a server without the comparator answers 404 on targets", async () => {
+  const fake = fakeFetch(404, { detail: "Not Found" });
+  await assert.rejects(createApi({ fetch: fake.send }).targets(), (error) => error.status === 404);
+});
+
+test("compare posts the panels without empty attachments", async () => {
+  const fake = fakeFetch(200, { comparison: "c1", panels: [] });
+  const panels = [{ label: "A", llm: { model: "m" } }];
+  await createApi({ fetch: fake.send }).compare({ question: "¿qué?", attachments: [], panels });
+  assert.deepEqual([fake.calls[0].url, fake.calls[0].method, JSON.parse(fake.calls[0].body)], [
+    "/consultas/compare",
+    "POST",
+    { question: "¿qué?", panels },
+  ]);
+});
+
+test("a refused comparison throws its detail", async () => {
+  const fake = fakeFetch(422, { detail: "panels: at most 4" });
+  await assert.rejects(createApi({ fetch: fake.send }).compare({ panels: [] }), new ApiError(422, "Error 422: panels: at most 4"));
+});
+
+test("comparison reads one saved comparison by its id", async () => {
+  const fake = fakeFetch(200, { comparison: "a b" });
+  await createApi({ fetch: fake.send }).comparison("a b");
+  assert.equal(fake.calls[0].url, "/consultas/comparisons/a%20b");
+});
+
+test("deleteComparison answers null on a 204", async () => {
+  const fake = fakeFetch(204, "");
+  const answer = await createApi({ fetch: fake.send }).deleteComparison("c1");
+  assert.deepEqual([fake.calls[0].method, answer], ["DELETE", null]);
+});
+
+test("llmModels reads llm's models", async () => {
+  const fake = fakeFetch(200, { admitted: [], installed: [] });
+  await createApi({ fetch: fake.send }).llmModels();
+  assert.equal(fake.calls[0].url, "/llm/models");
+});
+
 test("watchProcesses polls when there is no WebSocket", async () => {
   const fake = fakeFetch(200, { processes: [] });
   const api = createApi({ fetch: fake.send, WebSocket: null });

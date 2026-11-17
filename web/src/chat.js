@@ -1,84 +1,13 @@
 // Pantalla de chat (052): conversaciones de /consultas, preguntar con adjuntos y cada respuesta con sus fuentes.
 
+import { answerBody, fromAnswer as answerTurn } from "./answer.js";
 import { h, replace } from "./dom.js";
 import { attachmentProblems, toAttachment } from "./files.js";
-import {
-  attachmentLine,
-  citationParts,
-  dateTime,
-  seconds,
-  sourceDetails,
-  sourceTitle,
-  uniqueCourses,
-} from "./format.js";
-
-let serial = 0; // ids de las fuentes en la página: [n] enlaza a la suya
-
-function sourceName(source) {
-  if (source.origin || source.sha256) return sourceTitle(source);
-  return source.headings?.at(-1) || `fragmento ${source.id}`; // lo guardado no trae origen ni sha256
-}
-
-function sourceList(sources, prefix) {
-  return h(
-    "ol",
-    { class: "sources" },
-    sources.map((source, i) =>
-      h(
-        "li",
-        { id: `${prefix}-${i + 1}` },
-        h(
-          "details",
-          {},
-          h(
-            "summary",
-            {},
-            h("span", { class: "source-number" }, `[${i + 1}]`),
-            " ",
-            h("strong", {}, sourceName(source)),
-            h("span", { class: "muted" }, ` ${sourceDetails(source)}`),
-          ),
-          source.headings?.length ? h("p", { class: "headings" }, source.headings.join(" › ")) : null,
-          h("blockquote", { class: "fragment" }, source.text ?? ""),
-          source.origin ? h("p", { class: "muted small" }, source.origin) : null,
-        ),
-      ),
-    ),
-  );
-}
-
-function answerText(answer, count, prefix) {
-  const parts = citationParts(answer, count).map((part) =>
-    part.cite === undefined
-      ? part.text
-      : h(
-          "a",
-          {
-            class: "cite",
-            href: `#${prefix}-${part.cite}`,
-            onclick: (event) => {
-              event.preventDefault();
-              const target = document.getElementById(`${prefix}-${part.cite}`);
-              target?.querySelector("details")?.setAttribute("open", "");
-              target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-            },
-          },
-          `[${part.cite}]`,
-        ),
-  );
-  return h("div", { class: "answer-text" }, parts);
-}
+import { dateTime } from "./format.js";
 
 /** Una pregunta y su respuesta. `turn`: {question, attachments (nombres), answer, sources, found, model, seconds,
  * courses, uses (lo que buscó cada adjunto), created}. */
 function turnView(turn) {
-  const prefix = `src-${++serial}`;
-  const courses = uniqueCourses(turn.courses);
-  const facts = [
-    turn.model ? `modelo ${turn.model}` : "",
-    turn.seconds ? `búsqueda ${seconds(turn.seconds.search)} · respuesta ${seconds(turn.seconds.answer)}` : "",
-    turn.created ? dateTime(turn.created) : "",
-  ].filter(Boolean);
   return h(
     "article",
     { class: "turn" },
@@ -88,33 +17,13 @@ function turnView(turn) {
       turn.question || h("em", {}, "(solo adjuntos)"),
       turn.attachments?.length ? h("div", { class: "chips" }, turn.attachments.map((n) => h("span", { class: "chip" }, `📎 ${n}`))) : null,
     ),
-    h(
-      "div",
-      { class: `bubble answer${turn.found === false ? " not-found" : ""}` },
-      courses.length ? h("p", { class: "courses" }, "Cursos de la pregunta: ", courses.map((c) => h("span", { class: "chip" }, c))) : null,
-      answerText(turn.answer, turn.sources.length, prefix),
-      turn.found === false ? h("p", { class: "muted small" }, "Ningún fragmento pasó el puntaje mínimo: no se consultó el modelo.") : null,
-      turn.uses?.length ? h("ul", { class: "muted small uses" }, turn.uses.map((u) => h("li", {}, `Buscó con ${attachmentLine(u)}`))) : null,
-      turn.sources.length ? h("h4", {}, `Fuentes (${turn.sources.length})`) : null,
-      turn.sources.length ? sourceList(turn.sources, prefix) : null,
-      facts.length ? h("p", { class: "muted small" }, facts.join(" · ")) : null,
-    ),
+    h("div", { class: `bubble answer${turn.found === false ? " not-found" : ""}` }, answerBody(turn)),
   );
 }
 
 /** Lo que responde POST /consultas/ask → un turno. */
 function fromAnswer(question, names, answer) {
-  return {
-    question,
-    attachments: names,
-    answer: answer.answer,
-    sources: answer.sources ?? [],
-    found: answer.found,
-    model: answer.model,
-    seconds: answer.seconds,
-    courses: answer.courses ?? [],
-    uses: answer.attachments ?? [],
-  };
+  return { question, attachments: names, ...answerTurn(answer) };
 }
 
 /** Una pregunta guardada (GET /consultas/chats/{id}) → un turno; sus fuentes vienen en el orden con que se citan. */

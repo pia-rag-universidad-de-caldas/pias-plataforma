@@ -2,22 +2,36 @@
 Spanish become models. An answer of another shape is the module's fault: its *Down error (503), never a made-up
 value."""
 
+import json
 from collections.abc import Mapping
 
 from common.http import Json
 from consultas.models import (
+    Against,
+    AttachmentKind,
+    AttachmentUse,
     ChatSummary,
+    ChunkingExperiment,
     CitedChunk,
+    ComparisonSummary,
     ConfigOrigin,
     ConsultasConfig,
     CourseMatch,
+    Coverage,
+    EmbeddingModel,
     EmbeddingsExperiment,
+    EmbeddingsRun,
     LlmModel,
+    LlmOptions,
     ModuleDown,
+    PanelAnswer,
+    PanelResult,
+    PanelStatus,
     PreviewedDocument,
     PreviewSection,
     QuestionVector,
     Reply,
+    Seconds,
     Source,
     StoredQuestion,
     TextVectors,
@@ -252,4 +266,205 @@ def config(raw: Mapping[str, Json]) -> ConsultasConfig | None:
         history,
         ConfigOrigin(origin) if origin in known else ConfigOrigin.MANUAL,
         text(raw, "modificado_en"),
+    )
+
+
+# Feature 060: what can be asked, and the comparisons.
+
+
+def embedding_models(raw: Json, error: type[ModuleDown]) -> list[EmbeddingModel]:
+    """GET /embeddings/models."""
+    if not isinstance(raw, list):
+        raise error(f"it answered the models with something that isn't a list: {str(raw)[:300]}")
+    found: list[EmbeddingModel] = []
+    for row in raw:
+        model = _object(row, "a model", error)
+        name, dimensions, vector_property = (
+            text(model, "name"),
+            integer(model, "dimensions"),
+            text(model, "vector_property"),
+        )
+        if name is None or dimensions is None or not vector_property:
+            raise error(f"it answered a model without its name, dimensions or vector_property: {str(row)[:300]}")
+        found.append(EmbeddingModel(name, dimensions, vector_property))
+    return found
+
+
+def embeddings_model(raw: Json, error: type[ModuleDown]) -> str:
+    """GET /embeddings/config: its model."""
+    model = text(_object(raw, "the configuration", error), "model")
+    if model is None:
+        raise error(f"it answered a configuration without its model: {str(raw)[:300]}")
+    return model
+
+
+def embeddings_runs(raw: Json, error: type[ModuleDown]) -> list[EmbeddingsRun]:
+    """GET /embeddings/experiments: the model at the top (feature 059) or in its `config`; the documents with vectors,
+    `embedded`."""
+    if not isinstance(raw, list):
+        raise error(f"it answered the experiments with something that isn't a list: {str(raw)[:300]}")
+    found: list[EmbeddingsRun] = []
+    for row in raw:
+        body = _object(row, "an experiment", error)
+        config = body.get("config")
+        model = text(body, "model") or (text(config, "model") if isinstance(config, Mapping) else None)
+        id, status = text(body, "id"), text(body, "status")
+        if id is None or status is None or model is None:
+            raise error(f"it answered an experiment without its id, status or model: {str(row)[:300]}")
+        embedded = body.get("embedded")
+        found.append(
+            EmbeddingsRun(
+                id,
+                text(body, "name") or "",
+                status,
+                model,
+                integer(body, "dimensions"),
+                text(body, "chunking_experiment"),
+                len(embedded) if isinstance(embedded, list) else 0,
+            )
+        )
+    return found
+
+
+def coverage(raw: Json, error: type[ModuleDown]) -> Coverage:
+    """GET /data/progress/embeddings."""
+    body = _object(raw, "the progress", error)
+    done, total = integer(body, "done"), integer(body, "total")
+    if done is None or total is None:
+        raise error(f"it answered a progress without done or total: {str(raw)[:300]}")
+    return Coverage(done, total)
+
+
+def chunking_experiment(raw: Json, error: type[ModuleDown]) -> ChunkingExperiment:
+    """GET /chunking/experiments/{id}: its name and the parameters it chunked with."""
+    body = _object(raw, "an experiment", error)
+    id = text(body, "id")
+    if id is None:
+        raise error(f"it answered an experiment without its id: {str(raw)[:300]}")
+    parameters = body.get("chunking")
+    chunking = parameters if isinstance(parameters, Mapping) else {}
+    return ChunkingExperiment(
+        id,
+        text(body, "name") or "",
+        text(chunking, "chunker"),
+        text(chunking, "tokenizer"),
+        integer(chunking, "max_tokens"),
+    )
+
+
+def _against(raw: Json) -> Against | None:
+    if not isinstance(raw, Mapping):
+        return None
+    experiment, model = text(raw, "experimento_embedding"), text(raw, "modelo_embedding")
+    if experiment is None and model is None:
+        return None
+    return Against(experiment, None if experiment is not None else model)
+
+
+def _llm(raw: Json) -> LlmOptions:
+    if not isinstance(raw, Mapping):
+        return LlmOptions()
+    return LlmOptions(
+        text(raw, "modelo"), number(raw, "temperatura"), integer(raw, "num_ctx"), integer(raw, "max_tokens")
+    )
+
+
+def stored_panels(raw: Mapping[str, Json]) -> list[tuple[PanelResult, str | None, str | None]]:
+    """The `paneles` JSON of a COMPARACION: each panel without its answer, its CONSULTA and the LLM that answered.
+    What can't be read is left out (a panel is never made up)."""
+    try:
+        panels = json.loads(text(raw, "paneles") or "[]")
+    except json.JSONDecodeError:
+        return []
+    found: list[tuple[PanelResult, str | None, str | None]] = []
+    for position, panel in enumerate(panels if isinstance(panels, list) else []):
+        if not isinstance(panel, Mapping):
+            continue
+        status = PanelStatus.OK if text(panel, "estado") == PanelStatus.OK.value else PanelStatus.ERROR
+        index = integer(panel, "indice")
+        result = PanelResult(
+            index if index is not None else position,
+            text(panel, "etiqueta") or f"Panel {position + 1}",
+            _against(panel.get("destino")),
+            _llm(panel.get("llm")),
+            integer(panel, "k"),
+            status,
+            text(panel, "error"),
+        )
+        found.append((result, text(panel, "consulta"), text(panel, "modelo_llm")))
+    return found
+
+
+def comparison_summary(id: str, raw: Mapping[str, Json]) -> ComparisonSummary:
+    panels = stored_panels(raw)
+    models: list[str] = []
+    for result, _, answered in panels:
+        model = answered or result.llm.model
+        if model is not None and model not in models:
+            models.append(model)
+    return ComparisonSummary(id, text(raw, "pregunta") or "", text(raw, "creado_en") or "", len(panels), models)
+
+
+def cited_source(id: str, link: Mapping[str, Json], chunk: Mapping[str, Json] | None) -> tuple[int, Source]:
+    """A RESPONDIDA_CON of a comparison's CONSULTA, with the chunk it goes to (None if it is no longer there), and its
+    order."""
+    found = chunk or {}
+    source = Source(
+        id=id,
+        score=number(link, "puntaje") or 0.0,
+        text=text(found, "texto") or "",
+        headings=texts(found, "encabezados"),
+        pages=integers(found, "paginas"),
+        sha256=text(link, "sha256") or "",
+        origin=text(link, "origen"),
+        code=text(link, "codigo"),
+        activity=text(link, "actividad"),
+    )
+    return integer(link, "orden") or 0, source
+
+
+def _json_rows(raw: Mapping[str, Json], key: str) -> list[Mapping[str, Json]]:
+    try:
+        rows = json.loads(text(raw, key) or "[]")
+    except json.JSONDecodeError:
+        return []
+    return [row for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else []
+
+
+def _use(row: Mapping[str, Json]) -> AttachmentUse:
+    known = {k.value for k in AttachmentKind}
+    kind = text(row, "tipo")
+    return AttachmentUse(
+        text(row, "nombre") or "",
+        text(row, "mime") or "",
+        AttachmentKind(kind) if kind in known else AttachmentKind.DOCUMENT,
+        integer(row, "trozos") or 0,
+        integer(row, "caracteres") or 0,
+        row.get("truncado") is True,
+        text(row, "descripcion"),
+    )
+
+
+def _course(row: Mapping[str, Json]) -> CourseMatch:
+    return CourseMatch(
+        text(row, "sha256") or "",
+        text(row, "nombre"),
+        text(row, "codigo_actividad"),
+        number(row, "puntaje") or 0.0,
+        text(row, "origen"),
+    )
+
+
+def panel_answer(consulta: str, raw: Mapping[str, Json], sources: list[Source]) -> PanelAnswer:
+    """A comparison's CONSULTA as the panel answered it."""
+    return PanelAnswer(
+        answer=text(raw, "respuesta") or "",
+        sources=sources,
+        consulta=consulta,
+        model=text(raw, "modelo_llm"),
+        found=raw.get("encontrada") is True,
+        seconds=Seconds(number(raw, "segundos_busqueda") or 0.0, number(raw, "segundos_respuesta") or 0.0),
+        laboratory=raw.get("laboratorio") is True,
+        attachments=[_use(row) for row in _json_rows(raw, "uso_adjuntos")],
+        courses=[_course(row) for row in _json_rows(raw, "cursos")],
     )

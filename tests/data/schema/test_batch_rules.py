@@ -38,6 +38,15 @@ def test_the_shapes_of_before_feature_055b_leave_the_schema() -> None:
     assert "EXP_PUNTUACION" not in {label.value for label in Label}
 
 
+def test_a_comparison_owns_its_questions_but_not_the_chunks_they_cite() -> None:
+    """Feature 060: replace_from a COMPARACION takes its CONSULTA (COMPARA), never the FRAGMENTOS they cite."""
+    comparison, question = NodeRef(Label.COMPARACION, "c"), NodeRef(Label.CONSULTA, "q")
+    nodes = [BatchNode(Label.COMPARACION, "c", {}), BatchNode(Label.CONSULTA, "q", {})]
+    link = Relationship(RelationshipType.COMPARA, comparison, question, {"panel": 0, "etiqueta": "Panel 1"})
+    assert batch_problems(nodes, [link]) == []
+    assert RelationshipType.COMPARA in COMPOSITION and RelationshipType.RESPONDIDA_CON not in COMPOSITION
+
+
 def test_a_json_comes_from_its_raw_and_reparsing_never_deletes_it() -> None:
     json, raw = NodeRef(Label.JSON, "d"), NodeRef(Label.RAW, "d")
     nodes = [BatchNode(Label.JSON, "d", {}), BatchNode(Label.RAW, "d", {})]

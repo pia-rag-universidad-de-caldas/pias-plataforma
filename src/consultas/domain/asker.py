@@ -6,7 +6,12 @@ question, its answer and its citations are one batch, written last.
 
 With attachments (phase 2), each one searches too: a document by its pieces (parsing reads it, nothing is stored), an
 image by what a vision model of llm sees in it; every search is joined by best score. The CONSULTA keeps their names
-and types, never the files."""
+and types, never the files. The attachments are read once (`prepare`): a comparison (feature 060) reuses them in
+every panel, each one cutting the pieces to its embeddings model's limit.
+
+Where it searches (`against`): the official chunks with the active model, the official chunks with another model
+(`embeddings_model`, feature 060: an official question) or the chunks of an embeddings experiment (the laboratory).
+"""
 
 import base64
 import time
@@ -36,6 +41,7 @@ from consultas.models import (
     ChatSummary,
     ConfigStore,
     Conflict,
+    ConsultasConfig,
     CourseMatch,
     Generator,
     InvalidQuestion,
@@ -43,14 +49,19 @@ from consultas.models import (
     LlmOptions,
     Message,
     NotFound,
+    Prepared,
+    PreparedAttachment,
+    PreviewedDocument,
     Previewer,
     Question,
     QuestionProperties,
     QuestionVector,
+    Response,
     Retriever,
     Role,
     Seconds,
     Source,
+    Turn,
     Vectors,
     Vision,
 )
@@ -106,8 +117,9 @@ class Asker:
 
     def _vector(self, text: str, against: Against | None) -> tuple[QuestionVector, str, str | None]:
         """The vector of the question, the index to search and the experiment to filter by."""
-        if against is None:
-            vector = self.vectors.question(text)
+        if against is None or against.embeddings_experiment is None:
+            model = against.embeddings_model if against is not None else None
+            vector = self.vectors.question(text, model)  # with `model`, its own limit and index (feature 060)
             return vector, vector.index, None
         experiment = self.vectors.experiment(against.embeddings_experiment)
         if experiment is None:
@@ -139,6 +151,21 @@ class Asker:
                 return Found(vector, rerank(sources, topic(text, courses), k), None, courses=courses)
         return Found(vector, self.retriever.search(vector.index, vector.vector, k), None)
 
+    def prepare(self, attachments: Sequence[Attachment]) -> Prepared:
+        """The attachments read: each document by parsing, each image described by a vision model of llm. Their
+        limits and types are checked first (InvalidQuestion)."""
+        if not attachments:
+            return Prepared()
+        kinds = check(attachments)
+        models = tuple(self._models()) if AttachmentKind.IMAGE in kinds else ()
+        items = [
+            PreparedAttachment(attachment, kind, description=self._describe(attachment, models))
+            if kind is AttachmentKind.IMAGE
+            else PreparedAttachment(attachment, kind, document=self._preview(attachment))
+            for attachment, kind in zip(attachments, kinds, strict=True)
+        ]
+        return Prepared(tuple(items), models)
+
     def search(
         self,
         text: str,
@@ -146,34 +173,36 @@ class Asker:
         against: Against | None = None,
         attachments: Sequence[Attachment] = (),
         earlier: Sequence[str] = (),
+        prepared: Prepared | None = None,
     ) -> Found:
         """The chunks closest to the question (and to its attachments), best first, without the final LLM and without
         min_score: what was found. An official question that names a course searches only its documents
-        (feature 057; `earlier`: the chat's previous questions, oldest first)."""
+        (feature 057; `earlier`: the chat's previous questions, oldest first). `prepared`: the attachments already
+        read (feature 060); without it, `attachments` are read here."""
         wanted = k if k is not None else resolve(self.config).k
-        if not text.strip() and not attachments:
+        if not text.strip() and not attachments and (prepared is None or not prepared.items):
             raise InvalidQuestion("a question needs its text or some attachment")
-        if not attachments:
+        read_now = prepared if prepared is not None else self.prepare(attachments)
+        laboratory = against is not None and against.laboratory
+        if not read_now.items:
             vector, index, experiment = self._vector(text, against)
-            if against is None:
+            if not laboratory:
                 return self._official(text, vector, wanted, earlier)
             return Found(vector, self.retriever.search(index, vector.vector, wanted, experiment), experiment)
-        kinds = check(attachments)
-        images = [a for a, kind in zip(attachments, kinds, strict=True) if kind is AttachmentKind.IMAGE]
-        models = self._models() if images else []
-        descriptions = {a.name: self._describe(a, models) for a in images}
         vector, index, experiment = self._vector(text if text.strip() else ATTACHMENT_QUESTION, against)
+        kinds = [item.kind for item in read_now.items]
         read = [
-            self._read(attachment, kind, budget, vector.max_tokens, descriptions.get(attachment.name))
-            for attachment, kind, budget in zip(attachments, kinds, budgets(kinds), strict=True)
+            self._read(item, budget, vector.max_tokens)
+            for item, budget in zip(read_now.items, budgets(kinds), strict=True)
         ]
         texts = [piece for r in read for piece in r.texts]
         searches = [self.retriever.search(index, vector.vector, wanted, experiment)] if text.strip() else []
         for start in range(0, len(texts), MAX_TEXTS):
             found = self.vectors.texts(texts[start : start + MAX_TEXTS], vector.model, vector.max_tokens)
             searches += [self.retriever.search(index, v, wanted, experiment) for v in found.vectors]
-        sent = tuple(_b64(a.content) for a in images)
-        return Found(vector, merged(searches, wanted), experiment, [r.use for r in read], sent, models)
+        sent = tuple(_b64(i.attachment.content) for i in read_now.items if i.kind is AttachmentKind.IMAGE)
+        uses = [r.use for r in read]
+        return Found(vector, merged(searches, wanted), experiment, uses, sent, list(read_now.models))
 
     def _models(self) -> list[LlmModel]:
         if self.vision is None:
@@ -189,22 +218,27 @@ class Asker:
             raise InvalidQuestion(f"the vision model {model} described nothing in {image.name!r}")
         return described
 
-    def _read(
-        self, attachment: Attachment, kind: AttachmentKind, budget: int, max_tokens: int, description: str | None
-    ) -> _Read:
-        if kind is AttachmentKind.IMAGE:
-            seen = description or ""
-            use = AttachmentUse(attachment.name, attachment.mime, kind, 1, len(seen), description=seen)
-            return _Read(use, [seen])
+    def _preview(self, attachment: Attachment) -> PreviewedDocument:
         if self.previewer is None:
             raise InvalidQuestion("documents can't be attached here: consultas has no access to parsing")
         document = self.previewer.preview(attachment.name, attachment.mime, attachment.content)
+        if not any(section.text.strip() for section in document.sections):
+            raise InvalidQuestion(f"parsing found no text in {attachment.name!r}")
+        return document
+
+    def _read(self, item: PreparedAttachment, budget: int, max_tokens: int) -> _Read:
+        attachment = item.attachment
+        if item.kind is AttachmentKind.IMAGE:
+            seen = item.description or ""
+            use = AttachmentUse(attachment.name, attachment.mime, item.kind, 1, len(seen), description=seen)
+            return _Read(use, [seen])
+        document = item.document or PreviewedDocument(attachment.name, 0, False, [])
         found = pieces(document.sections, max_tokens)
         if not found:
             raise InvalidQuestion(f"parsing found no text in {attachment.name!r}")
         texts = spread(found, budget)
         truncated = document.truncated or len(texts) < len(found)
-        use = AttachmentUse(attachment.name, attachment.mime, kind, len(texts), sum(map(len, texts)), truncated)
+        use = AttachmentUse(attachment.name, attachment.mime, item.kind, len(texts), sum(map(len, texts)), truncated)
         return _Read(use, texts)
 
     def _sees(self, found: Found, options: LlmOptions) -> bool:
@@ -222,32 +256,38 @@ class Asker:
             raise NotFound(f"there is no chat {id!r}")
         if chat.laboratory != laboratory:
             kind = "of the laboratory" if chat.laboratory else "official"
-            raise Conflict(f"the chat {id!r} is {kind}: ask it {'with' if chat.laboratory else 'without'} `against`")
+            raise Conflict(
+                f"the chat {id!r} is {kind}: ask it {'with' if chat.laboratory else 'without'}"
+                " `against.embeddings_experiment`"
+            )
         return chat
 
-    def ask(self, question: Question) -> Answer:
-        config = resolve(self.config)
-        laboratory = question.against is not None
-        chat = self._chat(question.chat, laboratory)
-        history = self.chats.history(chat.id, config.history) if chat is not None and config.history else []
-        k = question.k if question.k is not None else config.k
-
+    def respond(
+        self,
+        question: Question,
+        history: Sequence[Turn] = (),
+        prepared: Prepared | None = None,
+        config: ConsultasConfig | None = None,
+    ) -> Response:
+        """The answer and the CONSULTA to keep, without storing anything (`ask` stores it in its chat; a comparison,
+        under its COMPARACION). `history`: the chat's last turns, oldest first."""
+        active = config if config is not None else resolve(self.config)
+        k = question.k if question.k is not None else active.k
         started = self.clock()
         earlier = [turn.question for turn in history]
-        found = self.search(question.text, k, question.against, question.attachments, earlier)
+        found = self.search(question.text, k, question.against, question.attachments, earlier, prepared)
         searched = self.clock()
-        cited = [s for s in found.sources if s.score >= config.min_score]
+        cited = [s for s in found.sources if s.score >= active.min_score]
         asked = question.text if question.text.strip() else ATTACHMENT_QUESTION
         model: str | None = None
         text = NOT_FOUND
         if cited:
             images = found.images if self._sees(found, question.llm) else ()
             prompt = with_attachments(asked, found.attachments)
-            reply = self.generator.chat(messages(config.prompt, history, cited, prompt, images), question.llm)
+            reply = self.generator.chat(messages(active.prompt, history, cited, prompt, images), question.llm)
             model, text = reply.model, reply.content
         answered = self.clock()
 
-        chat_id, consulta = chat.id if chat is not None else self.new_id(), self.new_id()
         seconds = Seconds(round(searched - started, 3), round(answered - searched, 3) if cited else 0.0)
         stored: QuestionProperties = {
             "pregunta": asked,
@@ -257,7 +297,7 @@ class Asker:
             "k": k,
             "creado_en": self.today(),
             "segundos": round(seconds.search + seconds.answer, 3),
-            "laboratorio": laboratory,
+            "laboratorio": question.laboratory,
             "experimento_embedding": found.experiment,
             "encontrada": bool(cited),
         }
@@ -268,7 +308,26 @@ class Asker:
             stored["trozos_busqueda"] = sum(use.pieces for use in found.attachments)
         if found.courses:  # the documents of the courses it named: only theirs were searched (feature 057)
             stored["documentos_curso"] = [c.sha256 for c in found.courses]
-        self.chats.save(question_batch(chat_id, chat is None, consulta, stored, cited))
+        return Response(
+            text, cited, model, bool(cited), seconds, question.laboratory, found.attachments, found.courses, stored
+        )
+
+    def ask(self, question: Question) -> Answer:
+        config = resolve(self.config)
+        chat = self._chat(question.chat, question.laboratory)
+        history = self.chats.history(chat.id, config.history) if chat is not None and config.history else []
+        response = self.respond(question, history, config=config)
+        chat_id, consulta = chat.id if chat is not None else self.new_id(), self.new_id()
+        self.chats.save(question_batch(chat_id, chat is None, consulta, response.stored, response.sources))
         return Answer(
-            text, cited, chat_id, consulta, model, bool(cited), seconds, laboratory, found.attachments, found.courses
+            response.answer,
+            response.sources,
+            chat_id,
+            consulta,
+            response.model,
+            response.found,
+            response.seconds,
+            response.laboratory,
+            response.attachments,
+            response.courses,
         )

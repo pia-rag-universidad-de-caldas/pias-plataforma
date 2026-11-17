@@ -34,7 +34,7 @@ _EMBEDS = frozenset({"/runs", "/experiments", "/vectors"})
 # What asks Ollama for something (feature 047); GET /models too, but it says why it can't (503).
 _OLLAMA = frozenset({("POST", "/chat"), ("POST", "/models/pull"), ("DELETE", "/models/{name}")})
 # What turns a question into a vector (feature 048).
-_ASKS = frozenset({"/search", "/ask"})
+_ASKS = frozenset({"/search", "/ask", "/compare"})
 
 
 class _Reader(Protocol):
@@ -129,7 +129,12 @@ def blocked(operation: Operation, health: Health) -> str:
         return health.detail(OLLAMA) or "Ollama no responde"
     if module == "consultas" and operation.method == "POST" and path in _ASKS and not health.active(VECTORS):
         return "torch y transformers no están instalados: la pregunta no se puede convertir en vector"
-    if module == "consultas" and operation.method == "POST" and path == "/ask" and not health.active(OLLAMA):
+    if (
+        module == "consultas"
+        and operation.method == "POST"
+        and path in ("/ask", "/compare")
+        and not health.active(OLLAMA)
+    ):
         return health.detail(OLLAMA) or "Ollama no responde: no hay quién redacte la respuesta"
     return ""
 

@@ -118,6 +118,10 @@ FINISHED_EXPERIMENT = "finished"  # the status of an embeddings experiment that 
 RUN_TIMEOUT = 300.0  # seconds per request to another module: an answer of a local LLM takes long
 LIST_PAGE = 500  # nodes per page when listing the chats
 
+# Comparisons (feature 060): one question to several panels, run one after another (a local Ollama, one GPU).
+MAX_PANELS = 4
+MAX_LABEL = 80  # characters of a panel's label
+
 # Attachments (feature 048, phase 2): documents and images to search what is similar. They never enter the corpus nor
 # data: the CONSULTA keeps only their names, types and the length of the text they gave.
 MAX_ATTACHMENTS = 4  # per question

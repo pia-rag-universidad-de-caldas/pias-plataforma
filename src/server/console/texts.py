@@ -57,10 +57,15 @@ RESOURCES: dict[tuple[str, str], Text] = {
     ("llm", "config"): Text("configuración activa", "Modelo, temperatura, contexto, largo de respuesta y prompt."),
     ("llm", "chat"): Text("chat", "Mandar mensajes (e imágenes, con un modelo de visión) y leer la respuesta."),
     ("embeddings", "vectors"): Text("vectores", "Convertir textos en vectores con el modelo activo."),
-    ("consultas", "health"): Text("estado", "Si embeddings, llm, data y parsing (para adjuntos) responden."),
+    ("consultas", "health"): Text(
+        "estado", "Si embeddings, llm, data, parsing (para adjuntos) y chunking (destinos) responden."
+    ),
     ("consultas", "search"): Text("búsqueda", "Los fragmentos más parecidos a una pregunta, sin LLM."),
     ("consultas", "ask"): Text("preguntar", "Una pregunta respondida por el LLM con los fragmentos como fuentes."),
     ("consultas", "chats"): Text("chats", "Las conversaciones guardadas, con sus preguntas y fuentes."),
+    ("consultas", "targets"): Text("destinos", "Dónde se puede preguntar: lo oficial por modelo y los experimentos."),
+    ("consultas", "compare"): Text("comparar", "Una pregunta a hasta 4 paneles, cada uno con su destino y su LLM."),
+    ("consultas", "comparisons"): Text("comparaciones", "Las comparaciones guardadas, con la respuesta de cada panel."),
     ("consultas", "config"): Text("configuración activa", "k, puntaje mínimo, prompt y turnos de historia."),
     ("ingesta", "health"): Text("estado", "Si la memoria de ingesta responde."),
     ("ingesta", "data"): Text("archivos aptos", "Los archivos listos para parsear, con filtros; uno y su contenido."),
@@ -284,7 +289,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "convertir en vectores", "Un vector por texto con el modelo activo (o el de model) y los índices de ese modelo."
     ),
     # consultas (feature 048)
-    ("consultas", "GET", "/health"): Text("ver estado", "Si embeddings, llm, data y parsing (adjuntos) responden."),
+    ("consultas", "GET", "/health"): Text(
+        "ver estado", "Si embeddings, llm, data, parsing (adjuntos) y chunking (destinos) responden."
+    ),
     ("consultas", "POST", "/search"): Text(
         "buscar",
         "La pregunta como vector y los fragmentos más parecidos, con su puntaje; no llama al LLM ni guarda. Con "
@@ -295,6 +302,21 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "Responde con los fragmentos que pasan el puntaje mínimo y los cita; si ninguno pasa, dice que no encontró "
         "y no llama al LLM. Guarda la pregunta en su chat (con against, como laboratorio). Con attachments, "
         "responde qué se parece a los documentos o imágenes adjuntos; nunca los guarda, solo sus nombres.",
+    ),
+    ("consultas", "GET", "/targets"): Text(
+        "ver destinos",
+        "Cada modelo de embeddings con vectores oficiales (y el activo), con cuántos documentos tiene, y los "
+        "experimentos de embeddings terminados con su experimento de chunking. Se usan en against.",
+    ),
+    ("consultas", "POST", "/compare"): Text(
+        "comparar",
+        "La pregunta a cada panel (1 a 4), en orden: cada uno con su against ({embeddings_model} o "
+        "{embeddings_experiment}), su llm y su k. Un panel que falla queda con su error; se guarda como comparación.",
+    ),
+    ("consultas", "GET", "/comparisons"): Text("listar comparaciones", "La más nueva primero, con sus LLM."),
+    ("consultas", "GET", "/comparisons/{id}"): Text("ver comparación", "Cada panel con su respuesta y sus fuentes."),
+    ("consultas", "DELETE", "/comparisons/{id}"): Text(
+        "borrar comparación", "La comparación y las preguntas de sus paneles; los fragmentos quedan."
     ),
     ("consultas", "GET", "/chats"): Text("listar chats", "El modificado más reciente primero."),
     ("consultas", "GET", "/chats/{id}"): Text("ver chat", "Sus preguntas, respuestas y los fragmentos citados."),

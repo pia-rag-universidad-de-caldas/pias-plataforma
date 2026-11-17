@@ -1,6 +1,14 @@
 """consultas parameters and the location of the modules it calls."""
 
-from common.config import CONSULTAS_PATH, DATA_PATH, EMBEDDINGS_PATH, HTTP_TIMEOUT, LLM_PATH, PARSING_PATH
+from common.config import (
+    CHUNKING_PATH,
+    CONSULTAS_PATH,
+    DATA_PATH,
+    EMBEDDINGS_PATH,
+    HTTP_TIMEOUT,
+    LLM_PATH,
+    PARSING_PATH,
+)
 
 from .settings import (
     ATTACHMENT_QUESTION,
@@ -22,6 +30,8 @@ from .settings import (
     MAX_COURSE_DOCUMENTS,
     MAX_HISTORY,
     MAX_K,
+    MAX_LABEL,
+    MAX_PANELS,
     MAX_PIECES,
     MAX_PROMPT,
     MAX_QUESTION,
@@ -45,6 +55,7 @@ from .settings import (
 __all__ = [
     "ATTACHMENT_QUESTION",
     "CHARS_PER_TOKEN",
+    "CHUNKING_PATH",
     "CONFIG_ID",
     "CONSULTAS_PATH",
     "CONTEXT_MARK",
@@ -67,6 +78,8 @@ __all__ = [
     "MAX_COURSE_DOCUMENTS",
     "MAX_HISTORY",
     "MAX_K",
+    "MAX_LABEL",
+    "MAX_PANELS",
     "MAX_PIECES",
     "MAX_PROMPT",
     "MAX_QUESTION",

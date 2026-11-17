@@ -4,6 +4,10 @@
                                                                 vectors}: a vector per text (the question, the pieces
                                                                 of an attached document), with the active model
     GET  {embeddings}/experiments/{id}                        → {id, status, config: {model, max_tokens}, ...}
+    GET  {embeddings}/models                                  → [{name, dimensions, vector_property, ...}]   (060)
+    GET  {embeddings}/config                                  → {model, ...}                              (060)
+    GET  {embeddings}/experiments                             → [{id, name, status, config, chunking_experiment,
+                                                                  embedded, ...}]                         (060)
 
 Network, timeout, 5xx or a route that isn't there: EmbeddingsDown (503); a 4xx (a model it no longer serves):
 InvalidQuestion (422).
@@ -14,7 +18,15 @@ from collections.abc import Sequence
 import httpx
 
 from common.http import BaseHttpClient, ErrorPolicy, segment
-from consultas.models import EmbeddingsDown, EmbeddingsExperiment, InvalidQuestion, QuestionVector, TextVectors
+from consultas.models import (
+    EmbeddingModel,
+    EmbeddingsDown,
+    EmbeddingsExperiment,
+    EmbeddingsRun,
+    InvalidQuestion,
+    QuestionVector,
+    TextVectors,
+)
 
 from . import mappers as to
 
@@ -48,3 +60,21 @@ class EmbeddingsClient(BaseHttpClient):
     def experiment(self, id: str) -> EmbeddingsExperiment | None:
         found = self._get(f"/experiments/{segment(id)}")
         return None if found is None else to.experiment(found, EmbeddingsDown)
+
+    def models(self) -> list[EmbeddingModel]:
+        found = self._get("/models")
+        if found is None:
+            raise EmbeddingsDown(f"it has no {self._path}/models route")
+        return to.embedding_models(found, EmbeddingsDown)
+
+    def active_model(self) -> str:
+        found = self._get("/config")
+        if found is None:
+            raise EmbeddingsDown(f"it has no {self._path}/config route")
+        return to.embeddings_model(found, EmbeddingsDown)
+
+    def experiments(self) -> list[EmbeddingsRun]:
+        found = self._get("/experiments")
+        if found is None:
+            raise EmbeddingsDown(f"it has no {self._path}/experiments route")
+        return to.embeddings_runs(found, EmbeddingsDown)

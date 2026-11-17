@@ -63,6 +63,17 @@ def test_ask_prints_the_answer_and_its_sources() -> None:
     assert "--chat c1" in out and "Dos parciales (60 %)" not in out
 
 
+def test_model_asks_the_official_chunks_with_another_embeddings_model() -> None:
+    sent: list[object] = []
+    run(["a", "--model", "BAAI/bge-m3"], answering(200, ANSWER, sent))
+    assert sent == [{"question": "a", "against": {"embeddings_model": "BAAI/bge-m3"}}]
+
+
+def test_model_and_experiment_go_not_together() -> None:
+    with pytest.raises(SystemExit):
+        create_parser().parse_args(["ask", "a", "--model", "m", "--experiment", "e"])
+
+
 def test_sources_shows_their_text() -> None:
     _, out, _ = run(["a", "--sources"], answering(200, ANSWER))
     assert "Evaluación" in out and "Dos parciales (60 %)" in out

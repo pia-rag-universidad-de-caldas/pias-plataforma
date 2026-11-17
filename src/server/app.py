@@ -128,7 +128,7 @@ def create_app(settings: ServerSettings, graph: GraphAdapter | None = None) -> F
     llm = llm_app(LlmSettings(settings.self_url, DATA, settings.ollama_url))
     pipeline = pipeline_app(PipelineSettings(settings.self_url, INGESTA, CHUNKING, DATA, PIPELINE))
     consultas = consultas_app(  # no processes
-        ConsultasSettings(settings.self_url, EMBEDDINGS, LLM_PATH, DATA, parsing_path=PARSING)
+        ConsultasSettings(settings.self_url, EMBEDDINGS, LLM_PATH, DATA, parsing_path=PARSING, chunking_path=CHUNKING)
     )
     # Every process of the server (feature 039): GET /processes and the WebSocket /processes/ws.
     sources = [

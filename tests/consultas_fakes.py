@@ -1,6 +1,7 @@
 """The modules consultas calls, in memory behind an httpx.MockTransport: embeddings (/vectors, /experiments/{id}),
 llm (/chat, /models, /config), data (search, batch, nodes, relationships) and parsing (/preview, for the attached
-documents)."""
+documents); feature 060: embeddings' /models, /config and /experiments, data's /progress/embeddings and chunking's
+/experiments/{id}."""
 
 import json
 from dataclasses import dataclass, field
@@ -30,6 +31,18 @@ PREVIEW: Row = {
 
 def admitted(name: str, vision: bool = False, installed: bool = True) -> Row:
     return {"name": name, "context": 32768, "vision": vision, "installed": installed, "default": False}
+
+
+def embedding_model(name: str, dimensions: int, active: bool = False) -> Row:
+    return {
+        "name": name,
+        "dimensions": dimensions,
+        "default_tokens": 128,
+        "max_tokens": 512,
+        "default": active,
+        "documents": None,
+        "vector_property": f"embedding_{name}_{dimensions}",
+    }
 
 
 def hit(id: str, score: float) -> Row:
@@ -62,13 +75,25 @@ class FakeModules:
     models: list[Row] = field(default_factory=lambda: [admitted("qwen"), admitted("qwen2.5vl:3b", vision=True)])
     active_model: str = "qwen"  # GET /llm/config
     courses: list[Row] = field(default_factory=list)  # what data's document search answers (feature 057)
+    # Feature 060
+    embedding_models: list[Row] = field(
+        default_factory=lambda: [embedding_model("m", 2, active=True), embedding_model("m2", 3)]
+    )
+    active_embedding: str = "m"  # GET /embeddings/config
+    embedding_runs: list[Row] = field(default_factory=list)  # GET /embeddings/experiments
+    indexes: dict[str, str] = field(default_factory=dict)  # model → the index /vectors answers (default INDEX)
+    refused_models: set[str] = field(default_factory=set)  # POST /embeddings/vectors with them: 422
+    coverage: dict[str, tuple[int, int]] = field(default_factory=dict)  # vector property → (done, total)
+    chunking_experiments: dict[str, Row] = field(default_factory=dict)  # GET /chunking/experiments/{id}
+    failing_llm_models: set[str] = field(default_factory=set)  # POST /llm/chat with them: 503 (not downloaded)
 
     # data
 
     def _batch(self, body: Json) -> httpx.Response:
         start = body.get("replace_from")
         if isinstance(start, dict):
-            for link in [k for k in self.links if k[0] == "GENERA" and k[1:3] == (start["label"], start["id"])]:
+            owned = [k for k in self.links if k[0] in ("GENERA", "COMPARA") and k[1:3] == (start["label"], start["id"])]
+            for link in owned:
                 self.nodes.pop((link[3], link[4]), None)
                 self.links = {k: v for k, v in self.links.items() if (link[3], link[4]) not in (k[1:3], k[3:5])}
         for n in body["nodes"]:
@@ -105,6 +130,9 @@ class FakeModules:
             for row in found:  # the chunks found are in the graph, as in data
                 self.nodes.setdefault((label, str(row["id"])), {"texto": row["text"]})
             return httpx.Response(200, json=found[: body["k"]])
+        if request.method == "GET" and parts == ["progress", "embeddings"]:
+            done, total = self.coverage.get(request.url.params["property"], (0, 10))
+            return httpx.Response(200, json={"total": total, "done": done, "missing": total - done, "page": 1})
         if request.method == "POST" and parts == ["documents", "search"]:
             return httpx.Response(200, json=self.courses[: body["k"]])
         if request.method == "POST" and parts == ["batch"]:
@@ -133,19 +161,27 @@ class FakeModules:
     def _embeddings(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
         if request.method == "POST" and parts == ["vectors"]:
             body = json.loads(request.content)
+            if body.get("model") in self.refused_models:
+                return httpx.Response(422, json={"detail": f"embeddings doesn't serve {body['model']}"})
             return httpx.Response(
                 200,
                 json={
                     "model": body.get("model", "m"),
                     "max_tokens": body.get("max_tokens", 128),
                     "dimensions": 2,
-                    "index": INDEX,
+                    "index": self.indexes.get(body.get("model", "m"), INDEX),
                     "experiment_index": EXPERIMENT_INDEX,
                     "vectors": [[1.0, 0.0] for _ in body["texts"]],
                 },
             )
         if parts[:1] == ["experiments"] and len(parts) == 2 and parts[1] in self.experiments:
             return httpx.Response(200, json=self.experiments[parts[1]])
+        if request.method == "GET" and parts == ["models"]:
+            return httpx.Response(200, json=self.embedding_models)
+        if request.method == "GET" and parts == ["config"]:
+            return httpx.Response(200, json={"model": self.active_embedding, "max_tokens": 128})
+        if request.method == "GET" and parts == ["experiments"]:
+            return httpx.Response(200, json=self.embedding_runs)
         return httpx.Response(404, json={"detail": "Not Found"})
 
     def _llm(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
@@ -153,6 +189,8 @@ class FakeModules:
             if self.llm_refuses:
                 return httpx.Response(422, json={"detail": "the model 'x' isn't admitted"})
             body = json.loads(request.content)
+            if body.get("model") in self.failing_llm_models:
+                return httpx.Response(503, json={"detail": f"{body['model']} isn't downloaded: ollama pull it"})
             describing = len(body["messages"]) == 1 and body["messages"][0].get("images")
             message = {"role": "assistant", "content": DESCRIPTION if describing else self.reply}
             model = body.get("model", "qwen")
@@ -172,6 +210,12 @@ class FakeModules:
             return httpx.Response(200, json=self.preview)
         return httpx.Response(404, json={"detail": "Not Found"})
 
+    def _chunking(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
+        if request.method == "GET" and parts[:1] == ["experiments"] and len(parts) == 2:
+            found = self.chunking_experiments.get(parts[1])
+            return httpx.Response(200, json=found) if found else httpx.Response(404, json={"detail": "no experiment"})
+        return httpx.Response(404, json={"detail": "Not Found"})
+
     def handle(self, request: httpx.Request) -> httpx.Response:
         service, *parts = request.url.path.strip("/").split("/")
         self.requests.append(
@@ -179,7 +223,13 @@ class FakeModules:
         )
         if service in self.down:
             return httpx.Response(503, json={"detail": f"{service} is down"})
-        handlers = {"data": self._data, "embeddings": self._embeddings, "llm": self._llm, "parsing": self._parsing}
+        handlers = {
+            "data": self._data,
+            "embeddings": self._embeddings,
+            "llm": self._llm,
+            "parsing": self._parsing,
+            "chunking": self._chunking,
+        }
         if service not in handlers:
             return httpx.Response(404, json={"detail": "Not Found"})
         return handlers[service](request, parts)

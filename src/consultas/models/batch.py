@@ -14,11 +14,13 @@ class GraphLabel(StrEnum):
     FRAGMENTOS = "FRAGMENTOS"  # an official chunk it was answered with
     EXP_CHUNK = "EXP_CHUNK"  # a chunk of an embeddings experiment (a laboratory question)
     CONFIG_OFICIAL = "CONFIG_OFICIAL"  # the active configuration (one node per module)
+    COMPARACION = "COMPARACION"  # a question asked to several panels (feature 060)
 
 
 class GraphRelation(StrEnum):
     GENERA = "GENERA"  # CHAT → CONSULTA (composition: data deletes the questions with the chat's replace_from)
     RESPONDIDA_CON = "RESPONDIDA_CON"  # CONSULTA → FRAGMENTOS | EXP_CHUNK, with {puntaje, orden}
+    COMPARA = "COMPARA"  # COMPARACION → the CONSULTA of each panel, {panel, etiqueta} (composition, like GENERA)
 
 
 class NodeWrite(StrEnum):
@@ -53,7 +55,8 @@ class GraphLink:
 @dataclass(frozen=True)
 class GraphBatch:
     """Written all or nothing. `replace_from`: data first deletes what hangs from that node through composition
-    relationships (a chat's questions, through GENERA; never the chunks they cite)."""
+    relationships (a chat's questions, through GENERA, or a comparison's, through COMPARA; never the chunks they
+    cite)."""
 
     nodes: list[GraphNode]
     links: list[GraphLink] = field(default_factory=list)

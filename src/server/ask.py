@@ -66,6 +66,8 @@ def body(args: argparse.Namespace) -> dict[str, object]:
         sent["chat"] = args.chat
     if args.experiment:
         sent["against"] = {"embeddings_experiment": args.experiment}
+    elif args.model:  # feature 060: the official chunks with another embeddings model (argparse: not both)
+        sent["against"] = {"embeddings_model": args.model}
     return sent
 
 
@@ -203,7 +205,11 @@ def add_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]", defau
     parser.add_argument("question", nargs="?", default="", help="the question, in quotes (optional with --attach)")
     parser.add_argument("--k", type=int, help="how many chunks to search (default: the configuration's)")
     parser.add_argument("--chat", help="the id of a chat to go on with (its last turns go to the LLM)")
-    parser.add_argument("--experiment", help="ask the chunks of a finished embeddings experiment (laboratory)")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--experiment", help="ask the chunks of a finished embeddings experiment (laboratory)")
+    target.add_argument(
+        "--model", help="ask the official chunks with this embeddings model's vectors, though it isn't the active one"
+    )
     parser.add_argument(
         "--attach",
         action="append",

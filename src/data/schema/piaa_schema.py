@@ -41,6 +41,11 @@ the laboratory cites the chunks of an embeddings experiment.
 
     (:CHAT)-[:GENERA]->(:CONSULTA)-[:RESPONDIDA_CON {puntaje, orden}]->(:FRAGMENTOS | :EXP_CHUNK)
 
+Comparisons (feature 060): one question to up to four panels; each panel's CONSULTA hangs from the COMPARACION
+(composition: deleting it takes its questions, never the chunks they cite), without a CHAT.
+
+    (:COMPARACION)-[:COMPARA {panel, etiqueta}]->(:CONSULTA)
+
 `HACE PARTE` from the original design is written `HACE_PARTE`: a type with a space would need backticks everywhere.
 """
 
@@ -77,6 +82,7 @@ RELATIONSHIPS: tuple[RelationshipDefinition, ...] = (
     RelationshipDefinition(_T.RESPONDIDA_CON, _L.CONSULTA, _L.EXP_CHUNK),  # feature 048: a laboratory question
     RelationshipDefinition(_T.EXP_TIENE_VECTOR, _L.EXP_CHUNK, _L.EXP_EMBED),  # feature 055
     RelationshipDefinition(_T.EXP_GENERA_VECTOR, _L.EXP_EMBEDDINGS, _L.EXP_EMBED),
+    RelationshipDefinition(_T.COMPARA, _L.COMPARACION, _L.CONSULTA),  # feature 060
 )
 
 # Relationships that mean "is part of": a batch's `replace_from` deletes what hangs from a node through them. The
@@ -91,6 +97,7 @@ RELATIONSHIPS: tuple[RelationshipDefinition, ...] = (
 # the file it came from.
 # Vectors (055): EXP_TIENE_VECTOR (a chunk's vectors go with it) and EXP_GENERA_VECTOR (deleting an embeddings
 # experiment = replace_from its EXP_EMBEDDINGS, which takes only its EXP_EMBED).
+# Comparisons (060): COMPARA (a comparison's questions go with it; RESPONDIDA_CON is never followed).
 # A new relationship decides here, next to its definition, whether it is composition: the repository doesn't change.
 COMPOSITION: frozenset[RelationshipType] = frozenset(
     {
@@ -106,6 +113,7 @@ COMPOSITION: frozenset[RelationshipType] = frozenset(
         _T.PIPE_TIENE_EVENTO,
         _T.EXP_TIENE_VECTOR,
         _T.EXP_GENERA_VECTOR,
+        _T.COMPARA,
     }
 )
 

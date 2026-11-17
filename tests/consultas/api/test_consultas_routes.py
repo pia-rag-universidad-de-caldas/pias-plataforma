@@ -89,6 +89,35 @@ def test_against_an_unknown_experiment_is_404(client: TestClient) -> None:
     assert client.post("/ask", json=body).status_code == 404
 
 
+@pytest.mark.parametrize(
+    "against",
+    [{}, {"embeddings_experiment": "e1", "embeddings_model": "m2"}, {"index": "x"}],
+    ids=["none", "both", "unknown key"],
+)
+def test_against_takes_exactly_one_target(client: TestClient, against: dict[str, str]) -> None:
+    assert client.post("/search", json={"question": "a", "against": against}).status_code == 422
+
+
+def test_against_an_embeddings_model_searches_its_official_index(client: TestClient, fake: FakeModules) -> None:
+    fake.hits = [hit("f1", 0.8)]
+    found = client.post("/ask", json={"question": "a", "against": {"embeddings_model": "m2"}}).json()
+    _, _, vectors = [r for r in fake.requests if r[1] == "/embeddings/vectors"][-1]
+    _, _, search = [r for r in fake.requests if r[1] == "/data/vectors/search"][-1]
+    assert isinstance(vectors, dict) and vectors["model"] == "m2" and "max_tokens" not in vectors
+    assert isinstance(search, dict) and "experiment" not in search and not found["laboratory"]
+
+
+def test_an_embeddings_model_embeddings_does_not_serve_is_422(client: TestClient, fake: FakeModules) -> None:
+    fake.refused_models = {"nope"}
+    assert client.post("/search", json={"question": "a", "against": {"embeddings_model": "nope"}}).status_code == 422
+
+
+def test_an_embeddings_model_without_vectors_finds_nothing(client: TestClient, fake: FakeModules) -> None:
+    fake.hits, fake.indexes = [hit("f1", 0.8)], {"m2": "vec_fragmentos_m2_3"}  # data has no such index
+    found = client.post("/ask", json={"question": "a", "against": {"embeddings_model": "m2"}})
+    assert found.status_code == 200 and (found.json()["found"], found.json()["sources"]) == (False, [])
+
+
 def test_search_answers_the_chunks_without_llm_nor_storing(client: TestClient, fake: FakeModules) -> None:
     fake.hits = [hit("f1", 0.8), hit("f2", 0.1)]
     found = client.post("/search", json={"question": "a", "k": 2}).json()

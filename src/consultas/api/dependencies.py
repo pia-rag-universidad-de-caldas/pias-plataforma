@@ -6,9 +6,9 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from consultas.adapters import HttpModules
-from consultas.config import DATA_PATH, EMBEDDINGS_PATH, LLM_PATH, PARSING_PATH
-from consultas.domain import Asker
-from consultas.models import ChatStore, ConfigStore
+from consultas.config import CHUNKING_PATH, DATA_PATH, EMBEDDINGS_PATH, LLM_PATH, PARSING_PATH
+from consultas.domain import Asker, Comparer
+from consultas.models import ChatStore, ComparisonStore, ConfigStore
 
 
 @dataclass(frozen=True)
@@ -18,10 +18,16 @@ class ApiSettings:
     llm_path: str = LLM_PATH
     data_path: str = DATA_PATH
     parsing_path: str = PARSING_PATH  # only for the attached documents (POST /parsing/preview)
+    chunking_path: str = CHUNKING_PATH  # only for GET /targets: what each embeddings experiment embedded (060)
 
     def modules(self) -> HttpModules:
         return HttpModules(
-            self.self_url, self.embeddings_path, self.llm_path, self.data_path, parsing_path=self.parsing_path
+            self.self_url,
+            self.embeddings_path,
+            self.llm_path,
+            self.data_path,
+            parsing_path=self.parsing_path,
+            chunking_path=self.chunking_path,
         )
 
 
@@ -47,6 +53,14 @@ def _asker(modules: Annotated[HttpModules, Depends(_modules)]) -> Asker:
     )
 
 
+def _comparer(modules: Annotated[HttpModules, Depends(_modules)]) -> Comparer:
+    return Comparer(_asker(modules), modules.catalog, modules.comparisons)
+
+
+def _comparisons(modules: Annotated[HttpModules, Depends(_modules)]) -> ComparisonStore:
+    return modules.comparisons
+
+
 def _chats(modules: Annotated[HttpModules, Depends(_modules)]) -> ChatStore:
     return modules.chats
 
@@ -60,3 +74,6 @@ Settings = Annotated[ApiSettings, Depends(_settings)]
 Asking = Annotated[Asker, Depends(_asker)]
 Chats = Annotated[ChatStore, Depends(_chats)]
 Config = Annotated[ConfigStore, Depends(_config)]
+Comparing = Annotated[Comparer, Depends(_comparer)]
+Comparisons = Annotated[ComparisonStore, Depends(_comparisons)]
+Modules = Annotated[HttpModules, Depends(_modules)]

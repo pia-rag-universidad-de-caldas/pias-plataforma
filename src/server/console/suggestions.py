@@ -325,6 +325,11 @@ class Suggester:
         rows = _objects(self._get("/consultas/chats"))
         return [Suggestion(text_of(row.get("id")), _detail(row, "title", "modified")) for row in rows]
 
+    def comparisons(self, _: Operation, __: Mapping[str, str]) -> list[Suggestion]:
+        self._source = "GET /consultas/comparisons"
+        rows = _objects(self._get("/consultas/comparisons"))
+        return [Suggestion(text_of(row.get("id")), _detail(row, "question", "created")) for row in rows]
+
     def finished_embedding_experiments(self, operation: Operation, values: Mapping[str, str]) -> list[Suggestion]:
         """The embeddings experiments a question can be asked to: the finished ones."""
         found = [s for s in self.embedding_experiments(operation, values) if "finished" in s.detail]
@@ -484,6 +489,10 @@ def _consultas_reader(path: str, item: Field) -> Reader | None:
     name = item.name.split(".")[-1]
     if name == "chat" or (name == "id" and path.startswith("/chats")):
         return Suggester.chats
+    if name == "id" and path.startswith("/comparisons"):
+        return Suggester.comparisons
+    if name == "embeddings_model":
+        return Suggester.models
     return Suggester.finished_embedding_experiments if name == "embeddings_experiment" else None
 
 

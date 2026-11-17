@@ -2,6 +2,7 @@
 
     POST   {data}/vectors/search {index, vector, k, experiment?, sha256s?}   (the closest chunks; 404: no index yet)
     POST   {data}/documents/search {text, k}                      (the documents of the courses a text names, 057)
+    GET    {data}/progress/embeddings?property=&per_page=1        (official documents with a model's vectors, 060)
     POST   {data}/batch                                           (a question with its chat and citations, all at once)
     GET    {data}/nodes/{label}?page&per_page                     GET {data}/nodes/{label}/{id}[?omit=...]
     GET    {data}/nodes/{label}/{id}/relationships                DELETE {data}/nodes/{label}/{id}
@@ -16,7 +17,7 @@ import httpx
 
 from common.http import BaseHttpClient, ErrorPolicy, Json, QueryParams, paginate, segment
 from consultas.config import LIST_PAGE
-from consultas.models import CourseMatch, DataDown, GraphBatch, GraphLabel, NodeKey, Rejected, Source
+from consultas.models import CourseMatch, Coverage, DataDown, GraphBatch, GraphLabel, NodeKey, Rejected, Source
 
 from . import mappers as to
 
@@ -80,6 +81,13 @@ class DataClient(BaseHttpClient):
         if not isinstance(found, list):
             raise DataDown(f"it answered a document search that isn't a list: {str(found)[:300]}")
         return [to.course(row, DataDown) for row in found]
+
+    def coverage(self, vector_property: str) -> Coverage:
+        """Only the counts: one sha256 of the page is read."""
+        found = self._get("/progress/embeddings", (("property", vector_property), ("per_page", 1)))
+        if found is None:
+            raise DataDown(f"it has no {self._path}/progress/embeddings route (feature 057)")
+        return to.coverage(found, DataDown)
 
     def save(self, batch: GraphBatch) -> None:
         """All of it or nothing."""

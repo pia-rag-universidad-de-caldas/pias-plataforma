@@ -53,6 +53,9 @@ class Label(StrEnum):
     CORRIDA_EMBEDDINGS = "CORRIDA_EMBEDDINGS"
     EXP_EMBEDDINGS = "EXP_EMBEDDINGS"
     EXP_EMBED = "EXP_EMBED"
+    # Comparisons (feature 060): one question asked to up to four panels (target, embeddings model and LLM each);
+    # each panel's CONSULTA hangs from it, without a CHAT.
+    COMPARACION = "COMPARACION"
 
 
 class RelationshipType(StrEnum):
@@ -86,6 +89,8 @@ class RelationshipType(StrEnum):
     # Vectors of embeddings experiments (feature 055): EXP_CHUNK → its EXP_EMBED, and EXP_EMBEDDINGS → the ones it made.
     EXP_TIENE_VECTOR = "EXP_TIENE_VECTOR"
     EXP_GENERA_VECTOR = "EXP_GENERA_VECTOR"
+    # Comparisons (feature 060): COMPARACION → the CONSULTA of each panel, with {panel, etiqueta}.
+    COMPARA = "COMPARA"
 
 
 @dataclass(frozen=True)

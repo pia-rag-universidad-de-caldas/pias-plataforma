@@ -2,12 +2,12 @@
 ChatSummary, ChatDetail) is used as it is. An unknown key is a 422, never ignored."""
 
 from dataclasses import dataclass, field
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
-from consultas.config import MAX_ATTACHMENTS, MAX_HISTORY, MAX_K, MAX_PROMPT, MAX_QUESTION
-from consultas.models import AttachmentUse, ConfigOrigin, CourseMatch, Source
+from consultas.config import MAX_ATTACHMENTS, MAX_HISTORY, MAX_K, MAX_LABEL, MAX_PANELS, MAX_PROMPT, MAX_QUESTION
+from consultas.models import AttachmentUse, ConfigOrigin, CourseMatch, PanelAnswer, PanelStatus, Source
 
 STRICT = ConfigDict(extra="forbid")
 type ServiceState = Literal["ok", "unavailable"]
@@ -26,6 +26,7 @@ class HealthStatus:
     llm: ServiceState
     data: ServiceState
     parsing: ServiceState  # without it a document can't be attached; the rest works
+    chunking: ServiceState  # without it GET /targets can't say what each experiment chunked (feature 060)
 
 
 @dataclass(frozen=True)
@@ -45,11 +46,20 @@ type Attachments = Annotated[list[AttachmentBody], Field(max_length=MAX_ATTACHME
 
 @dataclass(frozen=True)
 class AgainstBody:
-    """Ask the laboratory: the EXP_CHUNK of a finished embeddings experiment (feature 053). Nothing official is kept."""
+    """Where to search, exactly one: `embeddings_experiment`, the EXP_CHUNK of a finished embeddings experiment (the
+    laboratory, feature 053: nothing official is kept), or `embeddings_model`, the official chunks with that model's
+    vectors although it isn't the active one (feature 060: an official question)."""
 
     __pydantic_config__ = STRICT
 
-    embeddings_experiment: Annotated[str, Field(min_length=1)]
+    embeddings_experiment: Annotated[str, Field(min_length=1)] | None = None
+    embeddings_model: Annotated[str, Field(min_length=1)] | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> Self:
+        if (self.embeddings_experiment is None) == (self.embeddings_model is None):
+            raise ValueError("against takes exactly one of embeddings_experiment and embeddings_model")
+        return self
 
 
 @dataclass(frozen=True)
@@ -154,3 +164,45 @@ class ConfigView:
     modified: str | None
     problem: str | None  # why the stored one isn't used
     default: DefaultConfig
+
+
+@dataclass(frozen=True)
+class PanelBody:
+    """A panel of POST /compare: where it searches, with which LLM and how many chunks (what is left out: the active
+    configurations)."""
+
+    __pydantic_config__ = STRICT
+
+    label: Annotated[str, Field(min_length=1, max_length=MAX_LABEL)] | None = None  # None: "Panel <n>"
+    against: AgainstBody | None = None
+    llm: LlmBody | None = None
+    k: K | None = None
+
+
+@dataclass(frozen=True)
+class NewComparison:
+    """Body of POST /compare: one question (and its attachments) to 1–4 panels, run in order."""
+
+    __pydantic_config__ = STRICT
+
+    panels: Annotated[list[PanelBody], Field(min_length=1, max_length=MAX_PANELS)]
+    question: QuestionText | None = None  # it may be left out only with attachments
+    attachments: Attachments = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class PanelView:
+    index: int  # its position in `panels`, from 0
+    label: str
+    against: dict[str, str] | None  # as it was sent
+    status: PanelStatus
+    error: str | None
+    answer: PanelAnswer | None  # /ask's answer without its chat; None if the panel failed
+
+
+@dataclass(frozen=True)
+class ComparisonView:
+    comparison: str
+    question: str
+    created: str
+    panels: list[PanelView]

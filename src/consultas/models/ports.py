@@ -6,9 +6,13 @@ from typing import ClassVar, Protocol
 
 from .batch import GraphBatch
 from .concepts import (
+    ChunkingExperiment,
     ConsultasConfig,
     CourseMatch,
+    Coverage,
+    EmbeddingModel,
     EmbeddingsExperiment,
+    EmbeddingsRun,
     LlmModel,
     LlmOptions,
     Message,
@@ -19,7 +23,7 @@ from .concepts import (
     TextVectors,
     Turn,
 )
-from .results import ChatDetail, ChatSummary
+from .results import ChatDetail, ChatSummary, Comparison, ComparisonSummary
 
 
 class ConsultasError(Exception):
@@ -51,6 +55,10 @@ class ParsingDown(ModuleDown):
     service = "parsing"
 
 
+class ChunkingDown(ModuleDown):
+    service = "chunking"
+
+
 class NoVisionModel(ConsultasError):
     """An image came, and llm has no vision model downloaded to describe it: 503, saying how to get one."""
 
@@ -64,7 +72,7 @@ class Rejected(ConsultasError):
 
 
 class NotFound(ConsultasError):
-    """No chat, or no embeddings experiment, with that id: 404."""
+    """No chat, comparison or embeddings experiment with that id: 404."""
 
 
 class Conflict(ConsultasError):
@@ -166,4 +174,55 @@ class ConfigStore(Protocol):
 
     def clear(self) -> bool:
         """False if there was none."""
+        ...
+
+
+# Feature 060: where a question can be asked (GET /targets) and the comparisons.
+
+
+class EmbeddingsCatalog(Protocol):
+    """embeddings: its models and experiments."""
+
+    def models(self) -> list[EmbeddingModel]:
+        """The models it serves, in its order."""
+        ...
+
+    def active_model(self) -> str:
+        """The model of its active configuration: what a question without `against` is embedded with."""
+        ...
+
+    def experiments(self) -> list[EmbeddingsRun]:
+        """Every embeddings experiment, newest first."""
+        ...
+
+
+class EmbeddingProgress(Protocol):
+    """data: how many official documents have a model's vectors."""
+
+    def coverage(self, vector_property: str) -> Coverage: ...
+
+
+class ChunkingCatalog(Protocol):
+    """chunking: its experiments."""
+
+    def experiment(self, id: str) -> ChunkingExperiment | None:
+        """None if chunking has no experiment with that id."""
+        ...
+
+
+class ComparisonStore(Protocol):
+    """The comparisons with their panels' questions, in data."""
+
+    def save(self, batch: GraphBatch) -> None:
+        """All of it or nothing."""
+        ...
+
+    def comparisons(self) -> list[ComparisonSummary]:
+        """The newest first."""
+        ...
+
+    def detail(self, id: str) -> Comparison | None: ...
+
+    def delete(self, id: str) -> bool:
+        """The comparison and its questions (not the chunks they cite); False if there was none."""
         ...

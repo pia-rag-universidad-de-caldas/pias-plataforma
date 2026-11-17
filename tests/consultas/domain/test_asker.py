@@ -313,6 +313,45 @@ def test_the_laboratory_never_filters_by_course(ports: Ports) -> None:
     assert ports.retriever.texts == [] and ports.retriever.limited == []
 
 
+# Feature 060: the official chunks with another embeddings model.
+
+
+def test_an_embeddings_model_embeds_the_question_with_it(ports: Ports) -> None:
+    ports.asker().search("a", against=Against(embeddings_model="otro"))
+    assert ports.vectors.asked[-1] == ("a", "otro", None)
+    assert ports.retriever.searches[-1] == (VECTOR.index, 5, None)
+
+
+def test_an_embeddings_model_question_is_official(ports: Ports) -> None:
+    ports.retriever.hits = [source("f1", 0.8)]
+    answer = ports.asker().ask(Question("a", against=Against(embeddings_model="otro")))
+    [batch] = ports.chats.saved
+    consulta = next(n for n in batch.nodes if n.key.label is GraphLabel.CONSULTA)
+    assert not answer.laboratory and consulta.properties["laboratorio"] is False
+    assert {link.target.label for link in batch.links if link.type is GraphRelation.RESPONDIDA_CON} == {
+        GraphLabel.FRAGMENTOS
+    }
+
+
+def test_an_official_chat_goes_on_with_another_embeddings_model(ports: Ports) -> None:
+    ports.chats.known["c1"] = ChatSummary("c1", "t", "2026", "2026", False)
+    answer = ports.asker().ask(Question("a", chat="c1", against=Against(embeddings_model="otro")))
+    assert answer.chat == "c1"
+
+
+def test_an_embeddings_model_still_filters_by_course(ports: Ports) -> None:
+    ports.retriever.named = [PSICOLOGIA]
+    ports.retriever.hits = [course_source("suyo", "p" * 64)]
+    ports.asker().search("¿Qué evalúa psicología de la percepción?", against=Against(embeddings_model="otro"))
+    assert ports.retriever.limited == [["p" * 64]]
+
+
+def test_respond_stores_nothing(ports: Ports) -> None:
+    ports.retriever.hits = [source("f1", 0.8)]
+    response = ports.asker().respond(Question("a"))
+    assert ports.chats.saved == [] and response.stored["respuesta"] == response.answer
+
+
 def test_the_prompt_says_the_course_of_each_chunk(ports: Ports) -> None:
     ports.retriever.hits = [course_source("f1", "a" * 64)]
     ports.asker().ask(Question("¿Cómo se evalúa?"))

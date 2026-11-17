@@ -172,3 +172,66 @@ class ConsultasConfig:
     history: int  # previous turns that go to the LLM
     origin: ConfigOrigin = ConfigOrigin.DEFAULT
     modified: str | None = None
+
+
+@dataclass(frozen=True)
+class PreparedAttachment:
+    """An attachment read once (feature 060: every panel of a comparison reuses it): a document as parsing read it, or
+    what the vision model saw in an image. Its pieces are cut later, to the limit of each embeddings model."""
+
+    attachment: Attachment
+    kind: AttachmentKind
+    document: PreviewedDocument | None = None
+    description: str | None = None
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """The attachments of a question, read; `models`: what llm said of its models (asked only with an image)."""
+
+    items: tuple[PreparedAttachment, ...] = ()
+    models: tuple[LlmModel, ...] = ()
+
+
+# What can be asked (feature 060: GET /targets and the checks of a comparison).
+
+
+@dataclass(frozen=True)
+class EmbeddingModel:
+    """A model embeddings serves (GET /embeddings/models)."""
+
+    name: str
+    dimensions: int
+    vector_property: str  # embedding_<model>_<dim>: what data counts its official documents by
+
+
+@dataclass(frozen=True)
+class EmbeddingsRun:
+    """An embeddings experiment as GET /embeddings/experiments lists it."""
+
+    id: str
+    name: str
+    status: str
+    model: str
+    dimensions: int | None  # None: embeddings doesn't say it (before 059): the model's
+    chunking_experiment: str | None
+    documents: int  # with its vectors
+
+
+@dataclass(frozen=True)
+class ChunkingExperiment:
+    """A chunking experiment (GET /chunking/experiments/{id}): its name and what it chunked with."""
+
+    id: str
+    name: str
+    chunker: str | None
+    tokenizer: str | None
+    max_tokens: int | None  # None with a chunker that doesn't use it
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """How many official documents have a model's vectors (GET /data/progress/embeddings)."""
+
+    done: int
+    total: int

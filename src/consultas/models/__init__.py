@@ -30,7 +30,6 @@ from .concepts import (
 from .ports import (
     ChatStore,
     ChunkingCatalog,
-    ChunkingDown,
     ComparisonStore,
     ConfigStore,
     Conflict,
@@ -99,7 +98,6 @@ __all__ = [
     "ChatStore",
     "ChatSummary",
     "ChunkingCatalog",
-    "ChunkingDown",
     "ChunkingExperiment",
     "ChunkingParameters",
     "CitationProperties",

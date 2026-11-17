@@ -55,10 +55,6 @@ class ParsingDown(ModuleDown):
     service = "parsing"
 
 
-class ChunkingDown(ModuleDown):
-    service = "chunking"
-
-
 class NoVisionModel(ConsultasError):
     """An image came, and llm has no vision model downloaded to describe it: 503, saying how to get one."""
 
@@ -203,10 +199,10 @@ class EmbeddingProgress(Protocol):
 
 
 class ChunkingCatalog(Protocol):
-    """chunking: its experiments."""
+    """data: the EXPERIMENTO nodes chunking left (read in data, never asked to chunking)."""
 
     def experiment(self, id: str) -> ChunkingExperiment | None:
-        """None if chunking has no experiment with that id."""
+        """None if there is no experiment with that id."""
         ...
 
 

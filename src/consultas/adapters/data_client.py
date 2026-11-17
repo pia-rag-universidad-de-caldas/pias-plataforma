@@ -17,9 +17,25 @@ import httpx
 
 from common.http import BaseHttpClient, ErrorPolicy, Json, QueryParams, paginate, segment
 from consultas.config import LIST_PAGE
-from consultas.models import CourseMatch, Coverage, DataDown, GraphBatch, GraphLabel, NodeKey, Rejected, Source
+from consultas.models import (
+    ChunkingExperiment,
+    CourseMatch,
+    Coverage,
+    DataDown,
+    GraphBatch,
+    GraphLabel,
+    NodeKey,
+    Rejected,
+    Source,
+)
 
 from . import mappers as to
+
+EXPERIMENT_OMIT = (
+    "documentos",
+    "progreso",
+    "resultados",
+)  # an EXPERIMENTO's heavy JSON: /targets needs only its name and parameters
 
 DATA_ERRORS = ErrorPolicy("data", DataDown, Rejected)
 
@@ -97,6 +113,11 @@ class DataClient(BaseHttpClient):
     def node(self, label: GraphLabel, id: str, omit: Sequence[str] = ()) -> Mapping[str, Json] | None:
         """The properties of the node; None if there is none."""
         return to.properties(self._get(f"/nodes/{label.value}/{segment(id)}", _omit(omit)))
+
+    def experiment(self, id: str) -> ChunkingExperiment | None:
+        """A chunking experiment, from its EXPERIMENTO node (feature 060: the ChunkingCatalog port); None if deleted."""
+        found = self.node(GraphLabel.EXPERIMENTO, id, omit=EXPERIMENT_OMIT)
+        return None if found is None else to.chunking_experiment(id, found)
 
     def nodes(self, label: GraphLabel) -> Iterator[tuple[str, Mapping[str, Json]]]:
         """(id, properties) of every node of the label, a page at a time."""

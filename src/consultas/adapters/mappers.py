@@ -335,17 +335,21 @@ def coverage(raw: Json, error: type[ModuleDown]) -> Coverage:
     return Coverage(done, total)
 
 
-def chunking_experiment(raw: Json, error: type[ModuleDown]) -> ChunkingExperiment:
-    """GET /chunking/experiments/{id}: its name and the parameters it chunked with."""
-    body = _object(raw, "an experiment", error)
-    id = text(body, "id")
-    if id is None:
-        raise error(f"it answered an experiment without its id: {str(raw)[:300]}")
-    parameters = body.get("chunking")
-    chunking = parameters if isinstance(parameters, Mapping) else {}
+def chunking_experiment(id: str, node: Mapping[str, Json]) -> ChunkingExperiment:
+    """The EXPERIMENTO node chunking left in data: `nombre` and `chunking`, its ChunkingParameters as JSON text
+    (English keys: chunker, tokenizer, max_tokens...). consultas reads it from data, never from chunking: modules
+    don't call each other. A `chunking` that isn't readable JSON leaves the parameters empty."""
+    raw = node.get("chunking")
+    parameters: Json = None
+    if isinstance(raw, str):
+        try:
+            parameters = json.loads(raw)
+        except ValueError:
+            parameters = None
+    chunking: Mapping[str, Json] = parameters if isinstance(parameters, Mapping) else {}
     return ChunkingExperiment(
         id,
-        text(body, "name") or "",
+        text(node, "nombre") or "",
         text(chunking, "chunker"),
         text(chunking, "tokenizer"),
         integer(chunking, "max_tokens"),

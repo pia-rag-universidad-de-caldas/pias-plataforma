@@ -1,12 +1,11 @@
 """HttpModules: one httpx.Client against the same server (self_url) for the whole app, shared by the clients of
-embeddings, llm, data, parsing and chunking (httpx.Client is safe between threads). Every httpx error becomes the
+embeddings, llm, data and parsing (httpx.Client is safe between threads). Every httpx error becomes the
 port's error: the domain never sees httpx."""
 
 import httpx
 
-from consultas.config import CHUNKING_PATH, DATA_PATH, EMBEDDINGS_PATH, LLM_PATH, PARSING_PATH, RUN_TIMEOUT
+from consultas.config import DATA_PATH, EMBEDDINGS_PATH, LLM_PATH, PARSING_PATH, RUN_TIMEOUT
 
-from .chunking_client import ChunkingClient
 from .comparison_store import GraphComparisonStore
 from .data_client import DataClient
 from .embeddings_client import EmbeddingsClient
@@ -18,7 +17,8 @@ from .stores import GraphChatStore, GraphConfigStore
 class HttpModules:
     """.vectors (embeddings), .retriever (data's search), .generator and .vision (llm), .chats and .config (data),
     .previewer (parsing: the attached documents); feature 060: .catalog (embeddings' models and experiments),
-    .progress (data: the documents with each model's vectors), .chunking (its experiments), .comparisons (data)."""
+    .progress (data: the documents with each model's vectors), .chunking (data: the EXPERIMENTO nodes),
+    .comparisons (data)."""
 
     def __init__(
         self,
@@ -29,7 +29,6 @@ class HttpModules:
         timeout: float = RUN_TIMEOUT,
         transport: httpx.BaseTransport | None = None,  # tests: an httpx.MockTransport
         parsing_path: str = PARSING_PATH,
-        chunking_path: str = CHUNKING_PATH,
     ) -> None:
         self._client = httpx.Client(base_url=base_url.rstrip("/"), timeout=timeout, transport=transport)
         data = DataClient(self._client, data_path)
@@ -42,7 +41,7 @@ class HttpModules:
         self.config = GraphConfigStore(data)
         self.catalog = self.vectors
         self.progress = data
-        self.chunking = ChunkingClient(self._client, chunking_path)
+        self.chunking = data
         self.comparisons = GraphComparisonStore(data)
 
     def close(self) -> None:

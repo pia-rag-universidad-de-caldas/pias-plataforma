@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from consultas.adapters import HttpModules
-from consultas.config import CHUNKING_PATH, DATA_PATH, EMBEDDINGS_PATH, LLM_PATH, PARSING_PATH
+from consultas.config import DATA_PATH, EMBEDDINGS_PATH, LLM_PATH, PARSING_PATH
 from consultas.domain import Asker, Comparer
 from consultas.models import ChatStore, ComparisonStore, ConfigStore
 
@@ -18,7 +18,6 @@ class ApiSettings:
     llm_path: str = LLM_PATH
     data_path: str = DATA_PATH
     parsing_path: str = PARSING_PATH  # only for the attached documents (POST /parsing/preview)
-    chunking_path: str = CHUNKING_PATH  # only for GET /targets: what each embeddings experiment embedded (060)
 
     def modules(self) -> HttpModules:
         return HttpModules(
@@ -27,7 +26,6 @@ class ApiSettings:
             self.llm_path,
             self.data_path,
             parsing_path=self.parsing_path,
-            chunking_path=self.chunking_path,
         )
 
 

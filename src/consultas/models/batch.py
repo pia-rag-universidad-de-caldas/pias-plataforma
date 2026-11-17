@@ -15,6 +15,9 @@ class GraphLabel(StrEnum):
     EXP_CHUNK = "EXP_CHUNK"  # a chunk of an embeddings experiment (a laboratory question)
     CONFIG_OFICIAL = "CONFIG_OFICIAL"  # the active configuration (one node per module)
     COMPARACION = "COMPARACION"  # a question asked to several panels (feature 060)
+    EXPERIMENTO = (
+        "EXPERIMENTO"  # a chunking experiment, read only: what /targets says each embeddings experiment embedded
+    )
 
 
 class GraphRelation(StrEnum):

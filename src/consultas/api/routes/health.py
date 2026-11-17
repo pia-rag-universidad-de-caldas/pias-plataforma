@@ -13,14 +13,13 @@ router = APIRouter(tags=["health"])
 @router.get("/health")
 def health(settings: Settings) -> HealthStatus:
     """Always 200; `degraded` if embeddings, llm or data (or Neo4j behind it) doesn't answer. `parsing` only serves
-    the attached documents and `chunking` only GET /targets: without them the rest works, so they don't degrade."""
+    the attached documents only: without it the rest works, so it doesn't degrade."""
     # Synchronous route: it runs in a thread, so the server is free to answer the requests it makes to itself.
     paths = {
         "embeddings": settings.embeddings_path,
         "llm": settings.llm_path,
         "data": settings.data_path,
         "parsing": settings.parsing_path,
-        "chunking": settings.chunking_path,
     }
     states = {name: responds(settings.self_url, f"{path}/health") for name, path in paths.items()}
     return HealthStatus(
@@ -30,5 +29,4 @@ def health(settings: Settings) -> HealthStatus:
         llm="ok" if states["llm"] else "unavailable",
         data="ok" if states["data"] else "unavailable",
         parsing="ok" if states["parsing"] else "unavailable",
-        chunking="ok" if states["chunking"] else "unavailable",
     )

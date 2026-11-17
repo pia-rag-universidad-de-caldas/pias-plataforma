@@ -1,7 +1,6 @@
 """consultas parameters and the location of the modules it calls."""
 
 from common.config import (
-    CHUNKING_PATH,
     CONSULTAS_PATH,
     DATA_PATH,
     EMBEDDINGS_PATH,
@@ -55,7 +54,6 @@ from .settings import (
 __all__ = [
     "ATTACHMENT_QUESTION",
     "CHARS_PER_TOKEN",
-    "CHUNKING_PATH",
     "CONFIG_ID",
     "CONSULTAS_PATH",
     "CONTEXT_MARK",

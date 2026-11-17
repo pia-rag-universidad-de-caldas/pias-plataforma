@@ -26,7 +26,6 @@ class HealthStatus:
     llm: ServiceState
     data: ServiceState
     parsing: ServiceState  # without it a document can't be attached; the rest works
-    chunking: ServiceState  # without it GET /targets can't say what each experiment chunked (feature 060)
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 """The modules consultas calls, in memory behind an httpx.MockTransport: embeddings (/vectors, /experiments/{id}),
 llm (/chat, /models, /config), data (search, batch, nodes, relationships) and parsing (/preview, for the attached
-documents); feature 060: embeddings' /models, /config and /experiments, data's /progress/embeddings and chunking's
-/experiments/{id}."""
+documents); feature 060: embeddings' /models, /config and /experiments, data's /progress/embeddings and the EXPERIMENTO
+nodes chunking left (consultas never calls chunking)."""
 
 import json
 from dataclasses import dataclass, field
@@ -84,7 +84,6 @@ class FakeModules:
     indexes: dict[str, str] = field(default_factory=dict)  # model → the index /vectors answers (default INDEX)
     refused_models: set[str] = field(default_factory=set)  # POST /embeddings/vectors with them: 422
     coverage: dict[str, tuple[int, int]] = field(default_factory=dict)  # vector property → (done, total)
-    chunking_experiments: dict[str, Row] = field(default_factory=dict)  # GET /chunking/experiments/{id}
     failing_llm_models: set[str] = field(default_factory=set)  # POST /llm/chat with them: 503 (not downloaded)
 
     # data
@@ -210,12 +209,6 @@ class FakeModules:
             return httpx.Response(200, json=self.preview)
         return httpx.Response(404, json={"detail": "Not Found"})
 
-    def _chunking(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
-        if request.method == "GET" and parts[:1] == ["experiments"] and len(parts) == 2:
-            found = self.chunking_experiments.get(parts[1])
-            return httpx.Response(200, json=found) if found else httpx.Response(404, json={"detail": "no experiment"})
-        return httpx.Response(404, json={"detail": "Not Found"})
-
     def handle(self, request: httpx.Request) -> httpx.Response:
         service, *parts = request.url.path.strip("/").split("/")
         self.requests.append(
@@ -228,7 +221,6 @@ class FakeModules:
             "embeddings": self._embeddings,
             "llm": self._llm,
             "parsing": self._parsing,
-            "chunking": self._chunking,
         }
         if service not in handlers:
             return httpx.Response(404, json={"detail": "Not Found"})

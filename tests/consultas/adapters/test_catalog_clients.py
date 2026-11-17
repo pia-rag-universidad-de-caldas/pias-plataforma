@@ -1,11 +1,13 @@
 """What consultas reads to say where a question can be asked (feature 060), over httpx.MockTransport: embeddings'
-models and experiments, data's progress and chunking's experiments."""
+models and experiments, data's progress and the chunking experiments (EXPERIMENTO nodes in data)."""
+
+import json
 
 import httpx
 import pytest
 
-from consultas.adapters import ChunkingClient, DataClient, EmbeddingsClient
-from consultas.models import ChunkingDown, ChunkingExperiment, Coverage, DataDown, EmbeddingModel, EmbeddingsDown
+from consultas.adapters import DataClient, EmbeddingsClient
+from consultas.models import ChunkingExperiment, Coverage, DataDown, EmbeddingModel, EmbeddingsDown
 
 
 def http(status: int, body: object) -> httpx.Client:
@@ -54,16 +56,28 @@ def test_coverage_without_the_route_is_data_down() -> None:
         DataClient(http(404, {"detail": "Not Found"}), "/data").coverage("embedding_m_384")
 
 
-def test_a_chunking_experiment_is_read_with_its_parameters() -> None:
-    body = {"id": "c", "name": "page", "chunking": {"chunker": "page", "tokenizer": "t"}}
-    found = ChunkingClient(http(200, body), "/chunking").experiment("c")
+def test_a_chunking_experiment_is_read_from_its_node_in_data() -> None:
+    parameters = json.dumps({"chunker": "page", "tokenizer": "t", "max_tokens": None})
+    body = {"label": "EXPERIMENTO", "id": "c", "properties": {"nombre": "page", "chunking": parameters}}
+    found = DataClient(http(200, body), "/data").experiment("c")
     assert found == ChunkingExperiment("c", "page", "page", "t", None)
 
 
+def test_a_chunking_experiment_with_unreadable_parameters_keeps_its_name() -> None:
+    body = {"label": "EXPERIMENTO", "id": "c", "properties": {"nombre": "x", "chunking": "{not json"}}
+    assert DataClient(http(200, body), "/data").experiment("c") == ChunkingExperiment("c", "x", None, None, None)
+
+
 def test_a_deleted_chunking_experiment_is_none() -> None:
-    assert ChunkingClient(http(404, {"detail": "no experiment"}), "/chunking").experiment("c") is None
+    assert DataClient(http(404, {"detail": "no node"}), "/data").experiment("c") is None
 
 
-def test_chunking_down_says_so() -> None:
-    with pytest.raises(ChunkingDown, match="chunking is not answering"):
-        ChunkingClient(http(503, {"detail": "down"}), "/chunking").experiment("c")
+def test_a_chunking_experiment_is_never_asked_to_chunking() -> None:
+    seen: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(404, json={"detail": "no node"})
+
+    DataClient(httpx.Client(base_url="http://test", transport=httpx.MockTransport(answer)), "/data").experiment("c")
+    assert seen == ["/data/nodes/EXPERIMENTO/c"]

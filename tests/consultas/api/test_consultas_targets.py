@@ -1,5 +1,7 @@
-"""GET /targets (feature 060) on TestClient, with embeddings, data and chunking as FakeModules."""
+"""GET /targets (feature 060) on TestClient, with embeddings and data as FakeModules (the chunking experiments are
+read from data: consultas never calls chunking)."""
 
+import json
 from collections.abc import Iterator
 
 import pytest
@@ -35,11 +37,10 @@ def experiment(id: str, status: str = "finished") -> dict[str, object]:
 def test_targets_answer_the_contract(client: TestClient, fake: FakeModules) -> None:
     fake.coverage = {"embedding_m_2": (8, 10)}
     fake.embedding_runs = [experiment("x1"), experiment("x2", status="running")]
-    fake.chunking_experiments["c1"] = {
-        "id": "c1",
-        "name": "hybrid 254",
-        "status": "finished",
-        "chunking": {"chunker": "hybrid", "tokenizer": "m2", "max_tokens": 254, "merge_peers": True},
+    fake.nodes[("EXPERIMENTO", "c1")] = {
+        "nombre": "hybrid 254",
+        "estado": "finished",
+        "chunking": json.dumps({"chunker": "hybrid", "tokenizer": "m2", "max_tokens": 254, "merge_peers": True}),
     }
     found = client.get("/targets").json()
     assert found == {
@@ -65,7 +66,7 @@ def test_a_model_with_official_vectors_is_a_target_though_not_active(client: Tes
     assert [(t["model"], t["active"]) for t in found] == [("m", True), ("m2", False)]
 
 
-@pytest.mark.parametrize("service", ["embeddings", "data", "chunking"])
+@pytest.mark.parametrize("service", ["embeddings", "data"])
 def test_a_module_down_is_503_saying_which(client: TestClient, fake: FakeModules, service: str) -> None:
     fake.embedding_runs = [experiment("x1")]
     fake.down = {service}

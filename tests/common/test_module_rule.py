@@ -37,3 +37,10 @@ def references(module: str) -> list[str]:
 @pytest.mark.parametrize("module", ["ingesta", "parsing", "chunking", "embeddings", "llm"])
 def test_a_work_module_only_names_data(module: str) -> None:
     assert references(module) == []
+
+
+def test_consultas_names_only_the_modules_of_its_answers() -> None:
+    """consultas (the RAG, apart from the processing chain) calls embeddings (the question's vector), llm (the answer)
+    and parsing (an attached document); what it needs of chunking's work it reads in data (feature 060)."""
+    allowed = {"embeddings", "llm", "parsing"}
+    assert [found for found in references("consultas") if found.rsplit(" → ", 1)[1] not in allowed] == []

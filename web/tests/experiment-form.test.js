@@ -169,10 +169,10 @@ test("extend and official are one key each", () => {
 });
 
 test("runBody is the experiments template with files, params and the models", () => {
-  const d = draft({ name: "bge vs minilm, 2024", mode: "sample", sample: "300", seed: "7", types: ["pdf"], year: "2024", experiment_name: "hybrid 126 · 2024", max_tokens: "126", models: [MINILM, BGE] });
+  const d = draft({ mode: "sample", sample: "300", seed: "7", types: ["pdf"], year: "2024", experiment_name: "hybrid 126 · 2024", max_tokens: "126", models: [MINILM, BGE] });
   assert.deepEqual(runBody(d), {
     template: "experimentos",
-    name: "bge vs minilm, 2024",
+    name: "hybrid 126 · 2024",
     files: { sample: 300, seed: 7, types: ["pdf"], year: 2024 },
     params: {
       chunkear: { experiment: { name: "hybrid 126 · 2024", chunking: { chunker: "hybrid", max_tokens: 126, merge_peers: true } } },

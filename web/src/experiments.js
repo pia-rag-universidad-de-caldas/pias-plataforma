@@ -171,7 +171,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     h(
       "div",
       { class: "field-grid" },
-      control("experiment_name", "Nombre", input("experiment_name", { placeholder: "el de la corrida" })),
+      control("experiment_name", "Nombre", input("experiment_name", { placeholder: "también nombra la corrida" })),
       control("experiment_description", "Descripción", input("experiment_description", { placeholder: "opcional" })),
       control("chunker", "Chunker", chunkerSelect),
       control("max_tokens", "Tope de tokens (opcional)", input("max_tokens", { type: "number", min: 16, max: 8192, step: 1, placeholder: "el presupuesto de cada modelo" })),
@@ -218,7 +218,6 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   const generalProblems = h("div", { class: "problems small" });
   const summaryBox = h("p", { class: "summary" });
   const launch = h("button", { type: "button", class: "primary", onclick: () => start() }, "Lanzar");
-  const nameInput = input("name", { class: "grow", placeholder: "Nombre de la corrida (opcional)", "aria-label": "Nombre de la corrida" });
 
   // --- Seguimiento ---
   const runList = h("ul", { class: "chat-list run-list" });
@@ -661,7 +660,6 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
       { class: "exp-form" },
       h("div", { class: "row" }, h("h2", { class: "grow" }, "Preparar un experimento"), h("button", { type: "button", class: "link", title: "Volver a leer modelos y experimentos", onclick: () => reload() }, "↻")),
       h("p", { class: "muted small" }, "Lo lanza y lo sigue el pipeline («experimentos»): de dónde salen los chunks, con qué modelos se embeben y qué documentos entran."),
-      nameInput,
       chunkingSection,
       embeddingsSection,
       documentsSection,

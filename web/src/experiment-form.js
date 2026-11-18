@@ -4,7 +4,7 @@
 //
 // El borrador, como lo edita el formulario y se guarda en el navegador (todo texto salvo `types`, `models` y
 // `merge_peers`):
-//   {name, mode, pages_from, pages_to, per_page, sample, seed, sha256s, types, year, month, week, code,
+//   {mode, pages_from, pages_to, per_page, sample, seed, sha256s, types, year, month, week, code,
 //    chunking, experiment_name, experiment_description, chunker, max_tokens, merge_peers, extend, models}
 // `mode`: all | pages | sample | sha256s. `chunking`: new | extend | official. `models`: los marcados; con «agregar»,
 // los que el experimento ya tiene van además siempre (chosenModels).
@@ -70,7 +70,6 @@ export function fileProblems(files) {
 /** Un borrador vacío: todos los parseados, experimento nuevo hybrid, ningún modelo. */
 export function blankDraft() {
   return {
-    name: "",
     mode: "all",
     pages_from: "1",
     pages_to: "1",
@@ -254,7 +253,8 @@ export function modelChoices(models, draft, existing = []) {
 /** El cuerpo de POST /pipeline/runs; `simulate` solo si se pide. Sin modelos no va `embeber` (= solo chunkear). */
 export function runBody(draft, { simulate = false, existing = [], order = [] } = {}) {
   const body = { template: TEMPLATE };
-  if (text(draft.name)) body.name = text(draft.name);
+  // la corrida se llama como el experimento nuevo (no hay un nombre aparte: el de chunking basta)
+  if (draft.chunking === "new" && text(draft.experiment_name)) body.name = text(draft.experiment_name);
   body.files = filesBody(draft);
   body.params = { chunkear: chunkingBody(draft) };
   const models = chosenModels(draft, existing, order);

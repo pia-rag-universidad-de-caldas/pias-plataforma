@@ -245,6 +245,64 @@ def test_an_experiment_says_its_model_and_dimensions(client: TestClient, fake_da
     assert (found["model"], found["dimensions"]) == (DEFAULT_MODEL, MODELS[DEFAULT_MODEL].dimensions)
 
 
+def embedded_experiment(client: TestClient) -> str:
+    """An experiment over chunking experiment c1 with the default model, once it ended."""
+    started = client.post("/experiments", json={"chunking_experiment": "c1", "model": DEFAULT_MODEL})
+    found = wait(client, f"/experiments/{started.json()['id']}")
+    return str(found["id"])
+
+
+@pytest.mark.integration
+def test_scenario_an_experiment_continues_over_what_its_chunking_experiment_got_afterwards(
+    client: TestClient, fake_data: FakeData
+) -> None:
+    """Feature 062: documents added to the chunking experiment are embedded by resuming, and only them."""
+    chunked_document(fake_data, A, [["uno"]], experiment="c1")
+    id = embedded_experiment(client)
+    assert client.get(f"/experiments/{id}").json()["pending"] == 0
+    assert client.post(f"/experiments/{id}/resume").status_code == 409  # nothing missing
+    chunked_document(fake_data, B, [["dos", "tres"]], experiment="c1")
+    assert client.get(f"/experiments/{id}").json()["pending"] == 1
+    resumed = client.post(f"/experiments/{id}/resume")
+    assert resumed.status_code == 202 and resumed.json()["pending"] == 1
+    found = wait(client, f"/experiments/{id}")
+    assert (found["embedded"], found["documents"], found["resumed"], found["pending"]) == ([A, B], 2, 1, 0)
+    assert ("EXP_EMBED", f"{id}:c1:{B}:1") in fake_data.nodes
+
+
+def test_resuming_with_sha256s_takes_only_those_of_what_is_missing(client: TestClient, fake_data: FakeData) -> None:
+    chunked_document(fake_data, A, [["uno"]], experiment="c1")
+    id = embedded_experiment(client)
+    chunked_document(fake_data, B, [["dos"]], experiment="c1")
+    assert client.post(f"/experiments/{id}/resume", json={"sha256s": [A]}).status_code == 409  # A has its vectors
+    assert client.post(f"/experiments/{id}/resume", json={"sha256s": [B]}).status_code == 202
+
+
+def test_resuming_an_unknown_experiment_is_404(client: TestClient) -> None:
+    assert client.post("/experiments/nope/resume").status_code == 404
+
+
+def test_a_finished_run_without_anything_left_isnt_resumed(client: TestClient, fake_data: FakeData) -> None:
+    chunked_document(fake_data, A, [["uno"]])
+    run = wait(client, f"/runs/{client.post('/runs', json={'sha256s': [A]}).json()['id']}")
+    assert client.post(f"/runs/{run['id']}/resume").status_code == 409
+    assert client.post("/runs/nope/resume").status_code == 404
+
+
+def test_a_run_with_a_document_left_is_resumed_with_its_list_skipping_what_is_done(
+    client: TestClient, fake_data: FakeData
+) -> None:
+    chunked_document(fake_data, A, [["uno"]])
+    chunked_document(fake_data, B, [["dos"]], state="error")  # not chunked yet: skipped
+    run = wait(client, f"/runs/{client.post('/runs', json={'sha256s': [A, B]}).json()['id']}")
+    assert run["progress"]["skipped"] == 1
+    fake_data.nodes[("JSON", B)]["estado_chunking"] = "fragmentado"
+    resumed = client.post(f"/runs/{run['id']}/resume")
+    assert resumed.status_code == 202 and resumed.json()["id"] == run["id"]
+    found = wait(client, f"/runs/{run['id']}")
+    assert (found["progress"]["unchanged"], found["progress"]["embedded"], found["resumed"]) == (1, 1, 1)
+
+
 @pytest.mark.parametrize("body", [{"model": "other/model"}, {"model": DEFAULT_MODEL, "max_tokens": 100_000}])
 def test_an_experiment_with_a_model_or_limit_that_does_not_fit_is_422(client: TestClient, body: Json) -> None:
     assert client.post("/experiments", json={"chunking_experiment": "c1", **body}).status_code == 422
@@ -280,7 +338,27 @@ def test_the_models_say_their_limits_and_the_default(client: TestClient) -> None
         "default": True,
         "documents": None,  # not asked for: data isn't read
         "vector_property": "embedding_paraphrase_multilingual_minilm_l12_v2_384",
+        "passage_budget": 510,  # 512 - 2 special tokens
+        "default_passage_budget": 126,
+        "official_passage_budget": 126,  # 128 + the course's 48 still fit in its 512 positions
     }
+
+
+def test_a_passage_prefix_and_the_course_in_front_come_off_the_budgets(client: TestClient) -> None:
+    """Feature 062: e5 reads `passage: ` (1 word for the fake) in front of a chunk, and its 512 positions are its
+    default too, so an official chunk leaves the course's HEADING_TOKENS."""
+    e5 = {m["name"]: m for m in client.get("/models").json()}[E5]
+    budgets = (e5["passage_budget"], e5["default_passage_budget"], e5["official_passage_budget"])
+    assert budgets == (509, 509, 512 - 48 - 3)
+
+
+def test_without_the_embed_extra_only_a_prefix_that_cant_be_counted_is_unknown(
+    fake_data: FakeData, embedder: FakeEmbedder
+) -> None:
+    embedder.installed = False
+    with app_client(fake_data, embedder) as client:
+        found = {m["name"]: m["passage_budget"] for m in client.get("/models").json()}
+    assert found == {DEFAULT_MODEL: 510, E5: None, "BAAI/bge-m3": 8190}
 
 
 def test_the_models_count_their_documents_when_asked(client: TestClient, fake_data: FakeData) -> None:

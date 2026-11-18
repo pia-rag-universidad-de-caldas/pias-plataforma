@@ -17,11 +17,12 @@ from embeddings.api.history import detail, stored_run, stored_runs
 from embeddings.api.responses import DOWN, INVALID, error
 from embeddings.api.routes.config import config_view
 from embeddings.api.routes.runs import SIMULATION
-from embeddings.api.schemas import ConfigView, ExperimentView, NewExperiment
+from embeddings.api.schemas import ConfigView, ExperimentResume, ExperimentView, NewExperiment
 from embeddings.api.work_queue import LINE_FULL
 from embeddings.api.worker import launch
 from embeddings.domain import ExperimentRunner, RunEvents, UnfinishedExperiment, UnknownExperiment
 from embeddings.models import (
+    ALIVE,
     DocumentError,
     EmbeddingRun,
     ExperimentRequest,
@@ -138,9 +139,84 @@ def list_experiments(
 
 
 @router.get("/{id}", responses=DOWN | NOT_FOUND)
-def read_experiment(registry: Registry, stored: StoredRuns, id: str) -> ExperimentView:
-    """Its configuration, model, dimensions, progress and failures; `embedded` says which sha256s got vectors."""
-    return ExperimentView.of(_found(registry, stored, id))
+def read_experiment(registry: Registry, stored: StoredRuns, source: Source, id: str) -> ExperimentView:
+    """Its configuration, model, dimensions, progress and failures; `embedded` says which sha256s got vectors;
+    `pending` (feature 062), how many chunked documents of its chunking experiment still lack its vectors (None if
+    data doesn't answer)."""
+    run = _found(registry, stored, id)
+    try:
+        missing = source.experiment_missing(id)
+    except (UpstreamDown, DocumentError):
+        missing = None
+    return ExperimentView.of(run, None if missing is None else len(missing))
+
+
+@router.post(
+    "/{id}/resume",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=DOWN
+    | NOT_FOUND
+    | error(
+        409, "it is queued or running, its chunking experiment didn't end, nothing is missing, or the line is full"
+    ),
+)
+def resume_experiment(
+    settings: Settings,
+    registry: Registry,
+    queue: Queue,
+    embedder: Embedding,
+    source: Source,
+    stored: StoredRuns,
+    id: str,
+    body: ExperimentResume | None = None,
+) -> ExperimentView:
+    """Feature 062: embeds, with its own model and limit, the chunked documents of its chunking experiment that don't
+    have a vector of this experiment yet (added to it afterwards, chunked again, or left halfway); with `sha256s`,
+    only those of them. The same id goes back in line; what it embedded stays."""
+    if not embedder.available():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MISSING)
+    run = _found(registry, stored, id)
+    if registry.get(id) is not None and run.status in ALIVE:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"the experiment is {run.status}")
+    chunking = run.chunking_experiment or ""
+    try:
+        ExperimentRunner.check(source, chunking)
+    except UnknownExperiment as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    except UnfinishedExperiment as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
+    pending = ExperimentRunner.pending(source, id, chunking, body.sha256s if body else ())
+    if not pending:
+        raise HTTPException(status.HTTP_409_CONFLICT, "nothing is missing: every chunked document has its vectors")
+    if queue.full:
+        raise HTTPException(status.HTTP_409_CONFLICT, LINE_FULL)
+    left = set(pending)
+    kept = [sha256 for sha256 in run.embedded if sha256 not in left]
+    start = RunProgress(total=len(kept) + len(pending), embedded=len(kept), chunks=run.progress.chunks)
+    resumed = replace(
+        run,
+        status=RunStatus.QUEUED,
+        started=None,
+        finished=None,
+        error=None,
+        failures=[],
+        embedded=kept,
+        progress=start,
+        cancel_requested=False,
+        resumed=run.resumed + 1,
+    )
+    stored.save(EXPERIMENT, id, resumed.status.value, resumed.requested, detail(resumed))
+    registry.add(resumed)
+    config = run.config
+
+    def work(session: HttpSession, events: RunEvents) -> RunProgress:
+        return ExperimentRunner.run(
+            session.source, session.vectors, embedder, config, chunking, False, events, pending, start
+        )
+
+    launch(queue, registry, id, settings.session, work)
+    LOG.info("embeddings experiment %s resumed over %d documents", id, len(pending))
+    return ExperimentView.of(registry.get(id) or resumed, len(pending))
 
 
 @router.delete(

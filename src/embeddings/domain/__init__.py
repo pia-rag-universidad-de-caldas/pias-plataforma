@@ -16,7 +16,7 @@ from .indexes import (
     vector_index,
     vector_property,
 )
-from .limits import token_limit
+from .limits import PassageBudgets, passage_budgets, token_limit
 from .model_vectors import ActiveModel, documents_per_model, drop_vectors
 from .prefixes import passages, queries
 from .runner import NO_JSON, Runner
@@ -26,6 +26,7 @@ __all__ = [
     "ActiveModel",
     "ExperimentRunner",
     "Identity",
+    "PassageBudgets",
     "RunEvents",
     "Runner",
     "UnfinishedExperiment",
@@ -46,6 +47,7 @@ __all__ = [
     "index_name",
     "limit_key",
     "marked_batch",
+    "passage_budgets",
     "passage_heading",
     "passages",
     "property_for",

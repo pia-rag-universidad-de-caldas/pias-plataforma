@@ -45,6 +45,11 @@ class ChunkSource(Protocol):
         Only the ids (feature 059: one of the whole corpus has thousands): their chunks are read one at a time."""
         ...
 
+    def experiment_missing(self, embeddings_experiment: str) -> list[str] | None:
+        """Feature 062: the chunked documents of the chunking experiment an embeddings experiment embeds that don't
+        have its vectors yet (GET /data/progress/experiment-embeddings), ordered; None if data doesn't know it."""
+        ...
+
     def experiment_document_chunks(self, experiment: str, sha256: str) -> list[EmbeddableChunk]:
         """EXP_CHUNK under that EXP_DOCUMENTO → EXP_SECCION, by section order and index; empty if it has none (the
         document failed in chunking)."""
@@ -124,4 +129,9 @@ class Embedder(Protocol):
 
     def tokens(self, model: str, text: str) -> int:
         """With the model's special tokens, as it reads the text."""
+        ...
+
+    def prefix_tokens(self, model: str) -> int | None:
+        """The tokens of the model's passage prefix, without special tokens (feature 062), loading only its
+        tokenizer; 0 without a prefix; None if it can't be counted (no `embed` extra, or the tokenizer can't load)."""
         ...

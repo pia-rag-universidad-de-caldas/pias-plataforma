@@ -17,7 +17,16 @@ from embeddings.api.schemas import NewRun
 from embeddings.api.work_queue import LINE_FULL
 from embeddings.api.worker import launch
 from embeddings.domain import RunEvents, Runner, resolve, run_config
-from embeddings.models import DocumentError, EmbeddingRun, RunKind, RunProgress, RunRequest, RunStatus, UpstreamDown
+from embeddings.models import (
+    ALIVE,
+    DocumentError,
+    EmbeddingRun,
+    RunKind,
+    RunProgress,
+    RunRequest,
+    RunStatus,
+    UpstreamDown,
+)
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 RUN = RunKind.RUN
@@ -108,6 +117,55 @@ def read_run(registry: Registry, stored: StoredRuns, id: str) -> EmbeddingRun:
     return run
 
 
+@router.post(
+    "/{id}/resume",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=DOWN
+    | error(404, "no run with that id")
+    | error(409, "it is queued or running, it finished without anything left, or the line is full"),
+)
+def resume_run(
+    settings: Settings, registry: Registry, queue: Queue, embedder: Embedding, stored: StoredRuns, id: str
+) -> EmbeddingRun:
+    """Feature 062: puts a run that didn't end well (failed, cancelled, interrupted, or finished with documents that
+    failed or weren't chunked yet) back in line, with the same id, its frozen list and the model it had; the documents
+    whose vectors are up to date are `unchanged` and skipped. One without a list (it took what was missing and its
+    list wasn't stored) takes what is missing again, with its page."""
+    if not embedder.available():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MISSING)
+    run = registry.get(id, RUN) or stored_run(stored, RUN, id)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no run with id {id!r}")
+    if run.status in ALIVE and registry.get(id, RUN) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"the run is {run.status}")
+    left = run.progress.errors + run.progress.skipped + run.progress.missing
+    if run.status is RunStatus.FINISHED and not left:
+        raise HTTPException(status.HTTP_409_CONFLICT, "nothing is missing: every document of the run has its vectors")
+    if queue.full:
+        raise HTTPException(status.HTTP_409_CONFLICT, LINE_FULL)
+    request = RunRequest(run.sha256s, False, run.force, run.config.model, run.page, run.per_page)
+    resumed = replace(
+        run,
+        status=RunStatus.QUEUED,
+        started=None,
+        finished=None,
+        error=None,
+        failures=[],
+        embedded=[],
+        progress=RunProgress(total=len(run.sha256s)),
+        cancel_requested=False,
+        resumed=run.resumed + 1,
+    )
+    registry.add(resumed)
+    config = run.config
+
+    def work(session: HttpSession, events: RunEvents) -> RunProgress:
+        return Runner.run(session.source, session.vectors, embedder, config, request, events)
+
+    launch(queue, registry, id, settings.session, work)
+    return registry.get(id) or resumed
+
+
 @router.delete(
     "/{id}",
     responses=error(404, "no run with that id in this session") | error(409, "it isn't waiting in line"),
@@ -132,8 +190,8 @@ def cancel_run(registry: Registry, queue: Queue, stored: StoredRuns, id: str) ->
 )
 def stop_run(registry: Registry, queue: Queue, stored: StoredRuns, id: str) -> EmbeddingRun:
     """Cancels a run (feature 056): one in line leaves it (`cancelled`, as DELETE); one that runs finishes the document
-    it is on and ends `cancelled`, keeping the vectors it wrote (`cancel_requested` until then). There is no resume: a
-    new run skips the documents whose vectors are up to date (`unchanged`)."""
+    it is on and ends `cancelled`, keeping the vectors it wrote (`cancel_requested` until then). POST /runs/{id}/resume
+    (feature 062) puts it back in line, skipping the documents whose vectors are up to date (`unchanged`)."""
     run = registry.get(id, RUN)
     if run is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no run with id {id!r} in this session")

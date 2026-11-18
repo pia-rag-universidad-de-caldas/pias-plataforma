@@ -84,6 +84,9 @@ class HttpChunkSource:
         found = self._data.outgoing(L.EXPERIMENTO, experiment, R.EXP_TIENE_DOCUMENTO)
         return sorted({id.rsplit(":", 1)[-1] for id in found})
 
+    def experiment_missing(self, embeddings_experiment: str) -> list[str] | None:
+        return self._data.experiment_missing(embeddings_experiment)
+
     def experiment_document_chunks(self, experiment: str, sha256: str) -> list[EmbeddableChunk]:
         """EXP_DOCUMENTO → EXP_SECCION → EXP_CHUNK: one request more than JSON → SECCION → FRAGMENTOS."""
         found: list[Ordered] = []

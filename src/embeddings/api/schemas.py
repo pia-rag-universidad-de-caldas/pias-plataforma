@@ -34,6 +34,11 @@ class ServedModel:
     default: bool  # the one of the default configuration
     documents: int | None = None  # official documents with its vectors (feature 055); None if data doesn't answer
     vector_property: str = ""  # embedding_<model>_<dim>: GET /data/progress/embeddings?property= (feature 057)
+    # Feature 062: the most tokens of the model's own tokenizer a chunk may have (chunking's `fit`), once its 2 special
+    # tokens and its passage prefix are taken out; None if the prefix can't be counted (no `embed` extra).
+    passage_budget: int | None = None  # over max_tokens
+    default_passage_budget: int | None = None  # over default_tokens
+    official_passage_budget: int | None = None  # over default_tokens, leaving room for the course in front (057)
 
 
 @dataclass(frozen=True)
@@ -63,6 +68,15 @@ class NewExperiment:
     name: str = ""
     description: str = ""
     simulate: bool = False
+
+
+@dataclass(frozen=True)
+class ExperimentResume:
+    """Body of POST /experiments/{id}/resume (feature 062), optional: without sha256s, everything it is missing."""
+
+    __pydantic_config__ = STRICT
+
+    sha256s: list[Sha256] = field(default_factory=list)  # only these of what it is missing
 
 
 @dataclass(frozen=True)
@@ -138,9 +152,10 @@ class ExperimentView(EmbeddingRun):
     max_tokens: int = 0  # config.max_tokens
     documents: int = 0  # documents with vectors (progress.embedded)
     chunks: int = 0  # vectors calculated (progress.chunks)
+    pending: int | None = None  # feature 062, only GET /experiments/{id}: chunked documents still without its vectors
 
     @staticmethod
-    def of(run: EmbeddingRun) -> "ExperimentView":
+    def of(run: EmbeddingRun, pending: int | None = None) -> "ExperimentView":
         spec = MODELS.get(run.config.model)
         return ExperimentView(
             **{f.name: getattr(run, f.name) for f in fields(EmbeddingRun)},
@@ -149,4 +164,5 @@ class ExperimentView(EmbeddingRun):
             max_tokens=run.config.max_tokens,
             documents=run.progress.embedded,
             chunks=run.progress.chunks,
+            pending=pending,
         )

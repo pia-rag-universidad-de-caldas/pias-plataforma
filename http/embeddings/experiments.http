@@ -42,6 +42,16 @@ POST {{base}}/experiments/{{experiment.response.body.$.id}}/apply
 ### experiments · borrar: el registro y los vectores que dejó (los chunks quedan)
 DELETE {{base}}/experiments/{{experiment.response.body.$.id}}
 
+### experiments · continuar (062): embebe lo chunkeado de su experimento de chunking que no tiene vector de este
+# (409 si corre o no falta nada; `pending` en GET /experiments/{id} dice cuántos faltan)
+POST {{base}}/experiments/<id de un experimento de embeddings>/resume
+
+### experiments · continuar solo esos
+POST {{base}}/experiments/<id de un experimento de embeddings>/resume
+Content-Type: application/json
+
+{"sha256s": ["<sha256>"]}
+
 ### experiments · 404: un experimento de chunking que no existe
 POST {{base}}/experiments
 Content-Type: application/json

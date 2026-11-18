@@ -127,6 +127,22 @@ class DataClient(BaseHttpClient):
             found += [str(s) for s in body.get("sha256s") or [] if isinstance(s, str)]
         return found
 
+    def experiment_missing(self, experiment: str) -> list[str] | None:
+        """GET /progress/experiment-embeddings?list=missing (feature 062), every page; None if data has no such
+        embeddings experiment (404)."""
+        found: list[str] = []
+        number, pages = 1, 1
+        while number <= pages:
+            query = (("experiment", experiment), ("list", "missing"), ("page", number), ("per_page", MAX_PER_PAGE))
+            body = self._get("/progress/experiment-embeddings", query)
+            if body is None:
+                return None
+            found += [str(s) for s in body.get("sha256s") or [] if isinstance(s, str)]
+            listed = body.get("pages")
+            pages = listed if isinstance(listed, int) else 0
+            number += 1
+        return found
+
     def save(self, batch: GraphBatch) -> None:
         """All of it or nothing; a 4xx (outside the schema, a missing end...) is a DocumentError."""
         if self._request("POST", "/batch", body=batch_body(batch)) is None:

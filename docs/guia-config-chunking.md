@@ -47,6 +47,12 @@ Lo configurable son cuatro campos (`ChunkingBody`, `api/schemas.py`). Lo que no 
 | `max_tokens` | `MAX_TOKENS_RANGE` (16–8192) | 126 | solo `hybrid` |
 | `merge_peers` | `true`/`false` | `true` | solo `hybrid` |
 
+| `fit` (062) | `[{tokenizer, max_tokens}, …]`, 1 o más, sin repetir | — | solo `hybrid`; no con `tokenizer` ni `max_tokens` |
+
+Con `fit`, cada chunk cabe en **cada** tokenizador con su presupuesto (un tokenizador compuesto cuenta
+`max_i ceil(count_i · B / b_i)`, con `B = min b_i`); `tokens` es el del primero y `tokens_por_tokenizador` guarda los
+de todos. `fit` entra en la huella; sin él, las huellas son las de antes.
+
 `max_tokens` o `merge_peers` con `hierarchical` o `page` dan 422: nunca se ignora un parámetro en silencio
 (`Parameters.resolve`, `domain/parameters.py`). Un `tokenizer` fuera de la lista, también. Claves desconocidas, 422.
 

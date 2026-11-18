@@ -78,3 +78,4 @@ class EmbeddingRun:
     embedded: list[str] = field(default_factory=list)  # sha256s whose chunks have vectors now: what the pipeline reads
     error: str | None = None  # why the whole run stopped
     cancel_requested: bool = False  # POST /runs/{id}/cancel: it stops after its current document (feature 056)
+    resumed: int = 0  # how many times POST .../resume put it back in line (feature 062)

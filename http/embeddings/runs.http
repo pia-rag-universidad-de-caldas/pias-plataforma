@@ -44,5 +44,9 @@ Content-Type: application/json
 
 {"sha256s": []}
 
+### runs · retomar (062): la misma lista y el mismo modelo, saltando lo que ya tiene sus vectores al día
+# (409 si está en la fila o terminó sin nada pendiente; 404 si no existe)
+POST {{base}}/runs/<id de una corrida>/resume
+
 ### processes · las corridas y experimentos en vivo y los terminados
 GET {{base}}/processes

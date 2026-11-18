@@ -82,6 +82,29 @@ POST {{chunking}}/experiments/{{hybrid.response.body.id}}/resume
 ### experiments · todos, el más nuevo primero
 GET {{chunking}}/experiments
 
+### documents (062) · simulate: qué entraría (added), qué ya tenía (already) y qué no está parseado (unparsed)
+POST {{chunking}}/experiments/{{hybrid.response.body.id}}/documents
+Content-Type: application/json
+
+{"sha256s": ["{{parsed.response.body.nodes[1].id}}"], "simulate": true}
+
+### documents · agregar: chunkea lo nuevo y lo pendiente con la configuración del experimento (202; 409 si corre o
+# no hay nada nuevo). Su vista suma una de `selections`.
+POST {{chunking}}/experiments/{{hybrid.response.body.id}}/documents
+Content-Type: application/json
+
+{"sha256s": ["{{parsed.response.body.nodes[1].id}}"]}
+
+### experiments · fit (062): cada chunk cabe en los dos tokenizadores con su presupuesto (solo hybrid; no con
+# tokenizer ni max_tokens). Los presupuestos salen de GET /embeddings/models (default_passage_budget).
+POST {{chunking}}/experiments
+Content-Type: application/json
+
+{"name": "minilm + e5", "sha256s": ["{{parsed.response.body.nodes[0].id}}"],
+ "chunking": {"chunker": "hybrid", "fit": [
+   {"tokenizer": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", "max_tokens": 126},
+   {"tokenizer": "intfloat/multilingual-e5-base", "max_tokens": 507}]}}
+
 ### experiments · borrar uno (sus EXP_DOCUMENTO, EXP_SECCION, EXP_CHUNK y EXP_EMBED; los JSON quedan)
 # 409 si un experimento de embeddings lo usa (se borra antes: DELETE /embeddings/experiments/{id}) o si una corrida
 # del pipeline lo enlaza (PIPE_USA); en ese caso, ?force=true lo borra igual y esa corrida ya no se puede guardar.

@@ -7,6 +7,7 @@ from collections import Counter
 import httpx
 
 from common.http import Json
+from embeddings.config import MODELS
 from embeddings.models import (
     DocumentError,
     EmbeddableChunk,
@@ -126,6 +127,29 @@ class FakeData:
         )
         return httpx.Response(200, json={"page": 1, "pages": 1, "sha256s": found})
 
+    def _out(self, type: str, label: str, id: str) -> list[str]:
+        return [t[4] for t in self.links if t[:3] == (type, label, id)]
+
+    def _experiment_missing(self, experiment: str) -> httpx.Response:
+        """GET /data/progress/experiment-embeddings?list=missing (feature 062), one page: the chunked EXP_DOCUMENTO of
+        its chunking experiment with a chunk without its EXP_EMBED."""
+        if ("EXP_EMBEDDINGS", experiment) not in self.nodes:
+            return httpx.Response(404, json={"detail": "no embeddings experiment"})
+        vectors = set(self._out("EXP_GENERA_VECTOR", "EXP_EMBEDDINGS", experiment))
+        missing: list[str] = []
+        for chunking in self._out("EXP_USA", "EXP_EMBEDDINGS", experiment):
+            for document in self._out("EXP_TIENE_DOCUMENTO", "EXPERIMENTO", chunking):
+                if self.nodes.get(("EXP_DOCUMENTO", document), {}).get("estado") != "fragmentado":
+                    continue
+                chunks = [
+                    c
+                    for s in self._out("EXP_TIENE_SECCION", "EXP_DOCUMENTO", document)
+                    for c in self._out("EXP_TIENE_CHUNK", "EXP_SECCION", s)
+                ]
+                if any(not set(self._out("EXP_TIENE_VECTOR", "EXP_CHUNK", c)) & vectors for c in chunks):
+                    missing.append(document.rsplit(":", 1)[-1])
+        return httpx.Response(200, json={"page": 1, "pages": 1, "sha256s": sorted(missing)})
+
     def _parsed(self, request: httpx.Request) -> httpx.Response:
         """GET /data/progress/chunking?list=all (feature 059): the parsed JSON, a page at a time, by sha256."""
         page, per_page = int(request.url.params.get("page", "1")), int(request.url.params.get("per_page", "50"))
@@ -152,6 +176,8 @@ class FakeData:
             return self._parsed(request)
         if request.method == "GET" and parts == ["data", "progress", "embeddings"]:
             return self._missing(request.url.params.get("property", ""))
+        if request.method == "GET" and parts == ["data", "progress", "experiment-embeddings"]:
+            return self._experiment_missing(request.url.params.get("experiment", ""))
         if request.method == "GET" and parts[:2] == ["data", "nodes"] and len(parts) == 5:
             return self._relationships(parts[2], parts[3])
         if request.method == "DELETE" and parts[:2] == ["data", "nodes"] and len(parts) == 4:
@@ -201,6 +227,15 @@ class FakeEmbedder:
         self._check()
         return len(text.split()) + 2
 
+    def prefix_tokens(self, model: str) -> int | None:
+        """The words of the model's passage prefix, as LocalModels: 0 without one, None if it has one and the extra
+        isn't installed (`installed` False)."""
+        spec = MODELS.get(model)
+        prefix = spec.passage_prefix if spec is not None else ""
+        if not prefix:
+            return 0
+        return len(prefix.split()) if self.installed else None
+
 
 class FakeChunkSource:
     """ChunkSource in memory: `documents`, `chunks_of` (sha256 → chunks), `experiments` (id → status) and
@@ -213,6 +248,7 @@ class FakeChunkSource:
         self.experiment_of: dict[str, dict[str, list[EmbeddableChunk]]] = {}
         self.experiment_reads: list[str] = []  # the documents whose experiment chunks were read, in order (059)
         self.asked_missing: list[tuple[str, int | None, int | None]] = []
+        self.missing_of: dict[str, list[str]] = {}  # embeddings experiment → documents without its vectors (062)
         self.down = False
 
     def add(
@@ -265,6 +301,12 @@ class FakeChunkSource:
         self._check()
         self.experiment_reads.append(sha256)
         return list(self.experiment_of.get(experiment, {}).get(sha256, []))
+
+    def experiment_missing(self, embeddings_experiment: str) -> list[str] | None:
+        """Feature 062: `missing_of` (embeddings experiment → what it lacks); None if it isn't there."""
+        self._check()
+        found = self.missing_of.get(embeddings_experiment)
+        return None if found is None else list(found)
 
     def fingerprint_counts(self) -> dict[str, int]:
         self._check()

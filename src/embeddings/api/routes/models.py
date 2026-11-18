@@ -6,11 +6,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from embeddings.api.dependencies import Config, Source, Vectors
+from embeddings.api.dependencies import Config, Embedding, Source, Vectors
 from embeddings.api.responses import DOWN, INVALID, error
 from embeddings.api.schemas import ServedModel
 from embeddings.config import DEFAULT_MODEL, MODELS
-from embeddings.domain import ActiveModel, documents_per_model, drop_vectors, resolve, vector_property
+from embeddings.domain import ActiveModel, documents_per_model, drop_vectors, passage_budgets, resolve, vector_property
 from embeddings.models import DocumentError, DroppedVectors, UpstreamDown
 
 router = APIRouter(tags=["models"])
@@ -18,6 +18,7 @@ router = APIRouter(tags=["models"])
 
 @router.get("/models")
 def list_models(
+    embedder: Embedding,
     source: Source,
     documents: Annotated[
         bool, Query(description="count each model's official documents (reads every JSON: slow)")
@@ -25,25 +26,34 @@ def list_models(
 ) -> list[ServedModel]:
     """Both limits count the model's special tokens: a chunk of chunking may have the limit minus 2. With
     `documents=true`, how many official documents have each model's vectors (None if data doesn't answer: the models
-    are answered anyway); without it, None, and data isn't asked (the pipeline asks for the models at every check)."""
+    are answered anyway); without it, None, and data isn't asked (the pipeline asks for the models at every check).
+    The budgets (feature 062) say how many tokens of the model's own tokenizer a chunk may have (what chunking's
+    `fit` asks for): the limit minus its 2 special tokens and its passage prefix, counted loading only the tokenizer
+    (None if it can't be: no `embed` extra); `official_passage_budget` also leaves room for the course in front."""
     counts: dict[str, int] | None = None
     if documents:
         try:
             counts = documents_per_model(source)
         except (UpstreamDown, DocumentError):
             counts = None
-    return [
-        ServedModel(
-            name,
-            spec.dimensions,
-            spec.default_tokens,
-            spec.max_tokens,
-            name == DEFAULT_MODEL,
-            None if counts is None else counts[name],
-            vector_property(name),
+    served: list[ServedModel] = []
+    for name, spec in MODELS.items():
+        budgets = passage_budgets(spec, embedder.prefix_tokens(name))
+        served.append(
+            ServedModel(
+                name,
+                spec.dimensions,
+                spec.default_tokens,
+                spec.max_tokens,
+                name == DEFAULT_MODEL,
+                None if counts is None else counts[name],
+                vector_property(name),
+                budgets.passage,
+                budgets.default,
+                budgets.official,
+            )
         )
-        for name, spec in MODELS.items()
-    ]
+    return served
 
 
 @router.delete(

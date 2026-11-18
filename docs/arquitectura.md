@@ -324,9 +324,10 @@ de lo planeado: [guia-embeddings.md](guia-embeddings.md).
 - **Cambiar de modelo sin cortar el chat** (055): `POST /embeddings/runs {model}` embebe al lado del activo, `PUT
   /embeddings/config` lo vuelve activo y `DELETE /embeddings/models/{name}/vectors` quita los del viejo (409 si es el
   activo). `GET /embeddings/models?documents=true` cuenta los documentos de cada modelo.
-- **Pendiente**: `TOKENIZERS` de chunking solo admite los MiniLM, así que un par de laboratorio con e5 o bge-m3 lo
-  rechaza chunking; y el prefijo `passage: ` de e5 cuenta tokens que chunking no conoce (un chunk cortado en
-  límite − 2 puede pasarse y fallar su documento).
+- **Resuelto en la 062**: `TOKENIZERS` de chunking admite también e5 y bge-m3, y `chunking.fit` corta cada chunk para
+  que quepa en varios tokenizadores a la vez, cada uno con su presupuesto; `GET /embeddings/models` dice ese
+  presupuesto por modelo (`passage_budget`, `default_passage_budget`, `official_passage_budget`: el límite menos los 2
+  especiales y los tokens del prefijo `passage: `).
 - **Dominio**: `Runner` (huella por documento; lo que no cambió queda `unchanged`), `ExperimentRunner`, `token_limit`,
   `indexes.py` (la propiedad, el índice `vec_<etiqueta>_<modelo>_<dim>` y las claves de huella salen del modelo). Un chunk más largo que el límite hace fallar su
   documento: nunca se trunca. `UpstreamDown` corta la corrida; `DocumentError`, solo el documento.

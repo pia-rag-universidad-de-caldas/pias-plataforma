@@ -37,3 +37,9 @@ GET {{base}}/progress/embeddings
 
 ### una lista que no existe (422)
 GET {{base}}/progress/chunking?list=nope
+
+### experiment-embeddings (062) · lo chunkeado de su experimento de chunking sin vectores de ese experimento de embeddings
+GET {{base}}/progress/experiment-embeddings?experiment=<id de un experimento de embeddings>
+
+### experiment-embeddings · uno que no existe (404)
+GET {{base}}/progress/experiment-embeddings?experiment=no-existe

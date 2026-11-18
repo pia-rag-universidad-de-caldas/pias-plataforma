@@ -13,6 +13,7 @@ from embeddings.models import (
     GraphLabel,
     InvalidLimit,
     NodeKey,
+    RunProgress,
 )
 
 REQUEST = ExperimentRequest("c1", DEFAULT_MODEL, 6)
@@ -35,6 +36,28 @@ def test_it_embeds_the_experiment_chunks_in_embeds_of_its_own() -> None:
     assert {n.key.label for n in nodes} == {GraphLabel.EXP_EMBED}  # never the official JSON nor FRAGMENTOS
     assert sorted(n.key.id for n in nodes) == ["e1:c1:a:0", "e1:c1:b:0"]
     assert [i.label for i in sink.indexes] == ["EXP_EMBED"]
+
+
+def test_a_resume_embeds_only_the_documents_it_is_given_over_the_progress_it_had() -> None:
+    """Feature 062."""
+    source = source_with({"a": [EmbeddableChunk("c1:a:0", "uno")], "b": [EmbeddableChunk("c1:b:0", "dos")]})
+    sink = FakeVectorSink()
+    config = ExperimentRunner.config(REQUEST, "e1")
+    start = RunProgress(total=2, embedded=1, chunks=1)
+    progress = ExperimentRunner.run(source, sink, FakeEmbedder(), config, "c1", documents=["b"], start=start)
+    assert (progress.total, progress.embedded, progress.chunks) == (2, 2, 2)
+    assert [n.key.id for batch in sink.batches for n in batch.nodes] == ["e1:c1:b:0"]
+
+
+@pytest.mark.parametrize(
+    ("missing", "only", "pending"), [(["b"], (), ["b"]), (None, (), ["a", "b"]), (["a", "b"], ("b", "z"), ["b"])]
+)
+def test_what_a_resume_takes(missing: list[str] | None, only: tuple[str, ...], pending: list[str]) -> None:
+    """What data says the experiment lacks (all of its chunking experiment if data doesn't know it), or only those."""
+    source = source_with({"a": [], "b": []})
+    if missing is not None:
+        source.missing_of["e1"] = missing
+    assert ExperimentRunner.pending(source, "e1", "c1", only) == pending
 
 
 def test_its_configuration_is_checked_before_anything_runs() -> None:

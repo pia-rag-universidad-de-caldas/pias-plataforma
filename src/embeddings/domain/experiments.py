@@ -2,6 +2,7 @@
 it tries, one EXP_EMBED per chunk (feature 055: several experiments over the same chunks coexist); never touches the
 official JSON nor compares fingerprints (each experiment is calculated whole)."""
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 from common.clock import now
@@ -64,12 +65,16 @@ class ExperimentRunner:
         chunking_experiment: str,
         simulate: bool = False,
         events: RunEvents | None = None,
+        documents: list[str] | None = None,
+        start: RunProgress | None = None,
     ) -> RunProgress:
         """UpstreamDown goes through; a document that fails, only that document. One document at a time (feature 059:
-        only the ids of all of them are in memory); one without chunks (it failed in chunking) is skipped."""
+        only the ids of all of them are in memory); one without chunks (it failed in chunking) is skipped. On a resume
+        (feature 062), `documents` are only those still missing and `start` the progress it already had."""
         events = events or RunEvents()
-        documents = source.experiment_documents(chunking_experiment)
-        progress = RunProgress(total=len(documents))
+        if documents is None:
+            documents = source.experiment_documents(chunking_experiment)
+        progress = start or RunProgress(total=len(documents))
         if not simulate:
             sink.ensure_index(vector_index(GraphLabel.EXP_EMBED, config.model))
         for sha256 in documents:
@@ -91,6 +96,18 @@ class ExperimentRunner:
                 progress = replace(progress, errors=progress.errors + 1)
             events.progress(progress)
         return progress
+
+    @staticmethod
+    def pending(source: ChunkSource, id: str, chunking_experiment: str, only: Sequence[str] = ()) -> list[str]:
+        """What a resume of experiment `id` embeds (feature 062): the chunked documents of its chunking experiment
+        without its vectors (all of them, if data doesn't know `id` yet); with `only`, just those of them."""
+        missing = source.experiment_missing(id)
+        if missing is None:
+            missing = source.experiment_documents(chunking_experiment)
+        if not only:
+            return missing
+        asked = set(only)
+        return [sha256 for sha256 in missing if sha256 in asked]
 
     @staticmethod
     def cleared(id: str) -> GraphBatch:

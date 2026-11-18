@@ -27,3 +27,33 @@ POST {{base}}/documents/search
 Content-Type: application/json
 
 {"text": "cálculo", "k": 0}
+
+### select (062) · todos los parseados (JSON parseado o parcial), de a 500 por página de respuesta
+POST {{base}}/documents/select
+Content-Type: application/json
+
+{"universe": "parsed", "files": {"all": true}}
+
+### select · una muestra de 300 PDF de 2024 que se repite (seed)
+POST {{base}}/documents/select
+Content-Type: application/json
+
+{"universe": "parsed", "files": {"sample": 300, "seed": 7, "types": ["pdf"], "year": 2024}}
+
+### select · páginas 1–2 de 20 de los chunkeados de marzo de 2024
+POST {{base}}/documents/select
+Content-Type: application/json
+
+{"universe": "chunked", "files": {"pages": {"from": 1, "to": 2}, "per_page": 20, "year": 2024, "month": 3}}
+
+### select · los parseados que un experimento de chunking todavía no tiene (404 si el experimento no existe)
+POST {{base}}/documents/select
+Content-Type: application/json
+
+{"universe": "parsed", "files": {"all": true}, "exclude_experiment": "<id de un experimento de chunking>"}
+
+### select · reglas: sha256s con filtros, month sin year, per_page sin pages... (422 con el motivo)
+POST {{base}}/documents/select
+Content-Type: application/json
+
+{"universe": "parsed", "files": {"sha256s": ["<sha256>"], "year": 2024}}

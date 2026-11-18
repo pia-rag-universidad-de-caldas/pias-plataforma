@@ -116,10 +116,14 @@ su `EXP_EMBED`, y el de ninguno se borra; los índices sobre `embedding` se borr
 El modelo de un vector es su `modelo_embedding` o, si no lo tiene, el activo; sus dimensiones, el largo del vector.
 Sale 0 hecho o simulado, 1 si Neo4j falla, 2 sin clave o sin driver.
 
-**Pendiente:** `TOKENIZERS` de chunking solo admite los tokenizadores MiniLM, y en el laboratorio el `tokenizer` de
-chunking es el `model` de embeddings: un par con `multilingual-e5-base` o `bge-m3` lo rechaza chunking. Además, el
-prefijo `passage: ` de e5 cuenta tokens que chunking no conoce: un chunk cortado en límite − 2 puede pasarse del
-límite y hacer fallar su documento. Desde la parte b de la 055, un experimento de embeddings lee los chunks por
+**Resuelto en la 062:** `TOKENIZERS` de chunking admite también `multilingual-e5-base` y `bge-m3`, y
+`GET /embeddings/models` dice por modelo cuántos tokens de su propio tokenizador puede tener un chunk:
+`passage_budget` (`max_tokens` − 2 especiales − tokens del `passage_prefix`, contados cargando solo el tokenizador),
+`default_passage_budget` (lo mismo sobre `default_tokens`) y `official_passage_budget` (el de defecto dejando lugar a
+los `HEADING_TOKENS` del curso cuando no caben en las posiciones del modelo); `null` si el prefijo no se puede contar
+(sin el extra `embed`). Con esos números, `chunking.fit` corta para varios modelos a la vez. Un experimento de
+embeddings se continúa con `POST /experiments/{id}/resume` (lo chunkeado de su experimento de chunking sin vector de
+este; `pending` en su vista) y una corrida con `POST /runs/{id}/resume` (su lista, saltando lo `unchanged`). Desde la parte b de la 055, un experimento de embeddings lee los chunks por
 `EXPERIMENTO → EXP_DOCUMENTO → EXP_SECCION → EXP_CHUNK`, y borrarlo da 409 si una corrida del pipeline lo enlaza
 (`?force=true` lo borra igual).
 

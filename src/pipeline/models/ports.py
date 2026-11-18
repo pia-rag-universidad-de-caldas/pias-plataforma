@@ -3,6 +3,8 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
+from pipeline.config import SPECIAL_TOKENS
+
 from .concepts import Actor, JsonObject, JsonValue, Stage, StageKind, Template
 from .requests import Selection
 from .results import PipelineRun, RunStatus
@@ -70,12 +72,90 @@ class JobOutcome:
 
 @dataclass(frozen=True)
 class EmbeddingModel:
-    """A model embeddings admits: its default and its largest token limit (both counting its special tokens)."""
+    """A model embeddings admits: its default and its largest token limit (both counting its special tokens and its
+    passage prefix). Feature 062: how many tokens of its own a chunk may have (`passage_budget`: the limit minus the
+    special tokens and the prefix; `default_passage_budget`: the same over the default; `official_passage_budget`:
+    an official chunk, which also carries the course heading). None when embeddings can't count them (without its
+    extra): then the limit minus the SPECIAL_TOKENS, as before."""
 
     name: str
     default_tokens: int
     max_tokens: int
     default: bool = False
+    passage_budget: int | None = None
+    default_passage_budget: int | None = None
+    official_passage_budget: int | None = None
+
+    @property
+    def budget(self) -> int:
+        """The most tokens (its own) a chunk may have under its largest limit."""
+        return self.passage_budget if self.passage_budget is not None else self.max_tokens - SPECIAL_TOKENS
+
+    @property
+    def default_budget(self) -> int:
+        """The same under its default limit."""
+        found = self.default_passage_budget
+        return found if found is not None else self.default_tokens - SPECIAL_TOKENS
+
+    @property
+    def official_budget(self) -> int:
+        """An official chunk's: it also takes the course heading (feature 057)."""
+        return self.official_passage_budget if self.official_passage_budget is not None else self.budget
+
+    @property
+    def overhead(self) -> int:
+        """What the limit counts besides the chunk: its special tokens and its passage prefix. The embeddings limit
+        of chunks of `n` tokens is n + overhead."""
+        return self.max_tokens - self.budget
+
+
+@dataclass(frozen=True)
+class SelectedPage:
+    """One page of POST /data/documents/select (feature 062): the sha256s of the documents the selection takes."""
+
+    total: int
+    sha256s: tuple[str, ...]
+    pages: int
+
+
+@dataclass(frozen=True)
+class ExperimentState:
+    """A chunking experiment as data has it (its EXPERIMENTO node): `estado` and `error`."""
+
+    id: str
+    status: str
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class ChunkingExperimentInfo:
+    """A chunking experiment as chunking shows it: its status and the parameters it chunks with (`chunking`:
+    {chunker, tokenizer, max_tokens, merge_peers} or, feature 062, {chunker, fit: [{tokenizer, max_tokens}], ...})."""
+
+    id: str
+    status: str
+    chunking: JsonObject
+
+
+@dataclass(frozen=True)
+class AddedDocuments:
+    """The answer of POST /chunking/experiments/{id}/documents (feature 062)."""
+
+    added: int
+    already: int
+    unparsed: int
+    total: int
+
+
+@dataclass(frozen=True)
+class EmbeddingsExperimentInfo:
+    """An embeddings experiment over a chunking experiment: its model, status and what it still lacks (`pending`:
+    None if embeddings doesn't say)."""
+
+    id: str
+    model: str
+    status: str
+    pending: int | None = None
 
 
 @dataclass(frozen=True)
@@ -123,6 +203,27 @@ class ChunkingPort(ABC):
     def promote(self, sha256s: list[str], watch: JobWatch | None = None) -> JobOutcome:
         """Chunks them with the active configuration into the official graph, and waits until it ends."""
 
+    @abstractmethod
+    def start_experiment(self, body: JsonObject, watch: JobWatch | None = None) -> str:
+        """Puts a new experiment in chunking's line (waiting while the line is full) and gives its id at once:
+        whether it ended is read in data (feature 062)."""
+
+    @abstractmethod
+    def experiment_info(self, experiment: str) -> ChunkingExperimentInfo | None:
+        """The experiment's status and parameters; None if chunking doesn't have it."""
+
+    @abstractmethod
+    def add_documents(self, experiment: str, sha256s: list[str], watch: JobWatch | None = None) -> AddedDocuments:
+        """Adds them to the experiment, which chunks what is new (feature 062); it doesn't wait."""
+
+    @abstractmethod
+    def resume_experiment(self, experiment: str, watch: JobWatch | None = None) -> None:
+        """Puts a partial, failed or interrupted experiment back in line; it doesn't wait."""
+
+    @abstractmethod
+    def config(self) -> JsonObject | None:
+        """The active configuration's parameters (GET /chunking/config `chunking`); None if there is none."""
+
 
 class EmbeddingsPort(ABC):
     @abstractmethod
@@ -139,6 +240,19 @@ class EmbeddingsPort(ABC):
     @abstractmethod
     def apply(self, experiment: str) -> None: ...
 
+    @abstractmethod
+    def experiments_of(self, chunking_experiment: str) -> list[EmbeddingsExperimentInfo]:
+        """The embeddings experiments over that chunking experiment, newest first (feature 059)."""
+
+    @abstractmethod
+    def resume(self, experiment: str, watch: JobWatch | None = None) -> JobOutcome:
+        """Embeds what that experiment still lacks (feature 062) and waits until it ends; an experiment running
+        already is only waited for, one that lacks nothing isn't started."""
+
+    @abstractmethod
+    def embed_model(self, sha256s: list[str], model: str, watch: JobWatch | None = None) -> JobOutcome:
+        """Embeds the official chunks of those documents with `model`, next to the active one, and waits."""
+
 
 class LlmPort(ABC):
     @abstractmethod
@@ -154,6 +268,18 @@ class DataPort(ABC):
     @abstractmethod
     def json_page(self, page: int, per_page: int) -> IdPage:
         """One page of the JSON nodes (the parsed documents)."""
+
+    @abstractmethod
+    def select(
+        self, universe: str, files: JsonObject, exclude_experiment: str | None, page: int, per_page: int
+    ) -> SelectedPage:
+        """One page of the documents a selection takes (POST /data/documents/select, feature 062): of the parsed
+        (`parsed`) or the officially chunked (`chunked`), without those a chunking experiment has."""
+
+    @abstractmethod
+    def wait_experiment(self, experiment: str, watch: JobWatch | None = None) -> ExperimentState:
+        """Reads the chunking experiment in data until it isn't queued nor running any more (feature 062: data says
+        when chunking ended, not chunking)."""
 
 
 class RunStore(ABC):
@@ -244,6 +370,7 @@ class Action(ABC):
     gives: tuple[str, ...] = ()
     description: str = ""
     parameters: str = ""  # what it reads from its configuration, for GET /pipeline/actions
+    rewinds: bool = False  # resumed at it, the run goes back to the stage that gave what it needs (feature 062)
 
     def needs_of(self, stage: Stage) -> tuple[str, ...]:
         return self.needs

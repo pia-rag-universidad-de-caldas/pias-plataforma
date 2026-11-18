@@ -74,11 +74,15 @@ class MoveBody:
 
 @dataclass(frozen=True)
 class NewRun:
-    """`files` (laboratorio, and produccion: then only that batch, feature 056): {all, types...} | {pages: {from,
-    to}, per_page, types...} | {sha256s} | {from_run}. `scope` (produccion): new (the just parsed) or all (every
-    parsed document; not with files nor part_size). `part_size` (produccion): the batch (or every chunkable file)
-    goes a part of this size at a time through parse → chunk → embed. `params`: stage id → params over the
-    template's (a cycle's go to every iteration: {"chunking": {chunker, max_tokens, merge_peers}, "embeddings":
+    """`files` (laboratorio, experimentos, and produccion: then only that batch, feature 056): exactly one of {all},
+    {pages: {from, to}, per_page}, {sha256s}, {sample, seed?} (feature 062) and {from_run}; the filters types,
+    year, month (with year), week (with month), code go with all, pages and sample. experimentos: `params`
+    {"chunkear": {exactly one of "experiment": {name?, description?, chunking: {chunker, max_tokens?,
+    merge_peers?}} | "extend": "<chunking experiment id>" | "official": true}, "embeber": {"models": [...]}}.
+    `scope` (produccion): new (the just parsed) or all (every parsed document; not with files nor part_size).
+    `part_size` (produccion): the batch (or every chunkable file) goes a part of this size at a time through parse →
+    chunk → embed. `params`: stage id → params over the template's (a cycle's go to every iteration: {"chunking":
+    {chunker, max_tokens, merge_peers}, "embeddings":
     {model}, "llm": {model, temperature, num_ctx, max_tokens, system}}; `llm` is optional, its model admitted by llm
     and downloaded)."""
 
@@ -195,11 +199,14 @@ class RunView:
 
 @dataclass(frozen=True)
 class RunStarted:
-    """Answer of POST /runs: the run (202), or with simulate (200) the batch its first selection would take."""
+    """Answer of POST /runs: the run (202), or with simulate (200) the batch its first selection would take and, for
+    an experiments run (feature 062), `plan`: {mode, documents, experiment?, already? (extend: of those the filters
+    take, how many the experiment had), models: [{model, action: create | continue | embed, experiment?}]}."""
 
     status: str
     run: RunView | None
     batch: list[str]
+    plan: JsonValue = None
 
 
 @dataclass(frozen=True)

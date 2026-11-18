@@ -16,14 +16,17 @@ class PageRange:
 
 @dataclass(frozen=True)
 class Selection:
-    """Exactly one way: `all`, `pages` (with `per_page`), `sha256s` or `from_run` (the batch of another run). The
-    filters (`types`, `year`, `month`, `week`, `code`) go with `all` and `pages`, and only on ingesta's files."""
+    """Exactly one way: `all`, `pages` (with `per_page`), `sha256s`, `sample` (feature 062: that many at random,
+    repeatable with `seed`) or `from_run` (the batch of another run). The filters (`types`, `year`, `month`, `week`,
+    `code`) go with `all`, `pages` and `sample`; `month` needs `year` and `week` needs `month`."""
 
     all: bool = False
     pages: PageRange | None = None
     per_page: int | None = None
     sha256s: tuple[str, ...] = ()
     from_run: str | None = None
+    sample: int | None = None
+    seed: int | None = None
     types: tuple[str, ...] = ()
     year: int | None = None
     month: int | None = None

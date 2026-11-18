@@ -16,7 +16,6 @@ nothing of this is asked of llm.
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from pipeline.config import SPECIAL_TOKENS
 from pipeline.models import EmbeddingModel, InvalidRequest, JsonObject, JsonValue, LlmModel, Stage, as_object
 
 from .merge import deep_merge
@@ -56,29 +55,110 @@ def pair(config: JsonObject, models: Sequence[EmbeddingModel]) -> Pair:
     if tokenizer is not None and tokenizer != model.name:
         raise InvalidRequest(f"chunking.tokenizer must be the embeddings model ({model.name}), not {tokenizer!r}")
     chunking["tokenizer"] = model.name
-    limit = model.max_tokens - SPECIAL_TOKENS
+    limit = model.budget
     if str(chunking.get("chunker") or HYBRID) == HYBRID:
         asked = chunking.get("max_tokens")
         if asked is None:
-            asked = model.default_tokens - SPECIAL_TOKENS
+            asked = model.default_budget
         if isinstance(asked, bool) or not isinstance(asked, int) or asked < 1:
             raise InvalidRequest(f"chunking.max_tokens must be a positive integer, not {asked!r}")
         if asked > limit:
             raise InvalidRequest(
                 f"chunking.max_tokens ({asked}) can't pass {limit}: the limit of {model.name} ({model.max_tokens})"
-                f" minus its {SPECIAL_TOKENS} special tokens"
+                f" minus its {model.overhead} special and prefix tokens"
             )
         chunking["max_tokens"] = asked
-        tokens = asked + SPECIAL_TOKENS
+        tokens = asked + model.overhead
     else:  # hierarchical and page chunks have no top: the embeddings cut them at the model's limit
         tokens = model.max_tokens
     given = embeddings.get("max_tokens")
     if given is not None and given != tokens:
         raise InvalidRequest(
-            f"embeddings.max_tokens is chunking.max_tokens + {SPECIAL_TOKENS} ({tokens}): leave it out"
+            f"embeddings.max_tokens is chunking.max_tokens + {model.overhead} ({tokens}): leave it out"
         )
     embeddings.update({"model": model.name, "max_tokens": tokens})
     return Pair(chunking, embeddings)
+
+
+# --- feature 062: several models over the same chunks ---
+
+
+def chosen_models(asked: Sequence[str], models: Sequence[EmbeddingModel]) -> list[EmbeddingModel]:
+    """The models asked for, in their order; InvalidRequest (422) for one embeddings doesn't serve."""
+    by_name = {m.name: m for m in models}
+    unknown = [name for name in asked if name not in by_name]
+    if unknown:
+        raise InvalidRequest(f"embeber.models: {unknown} aren't served; served: {sorted(by_name)}")
+    return [by_name[name] for name in asked]
+
+
+def chunk_fit(chunking: JsonObject, models: Sequence[EmbeddingModel]) -> JsonObject:
+    """The `chunking` of a new experiment whose chunks every model embeds: hybrid counts them with every model's
+    tokenizer at once, `fit = [{tokenizer: m_i, max_tokens: min(top, default_passage_budget_i)}]` (top: the
+    max_tokens asked for, if any). The other chunkers have no top: they go as they are (embeddings rejects the
+    document whose chunk doesn't fit). Without models, as it is. InvalidRequest (422) for a tokenizer or fit asked
+    for together with models: the pipeline decides them."""
+    body = dict(chunking)
+    if not models:
+        return body
+    for key in ("tokenizer", "fit"):
+        if key in body:
+            raise InvalidRequest(
+                f"chunking.{key} doesn't go with embeber.models: the chunks are counted with each model's tokenizer"
+            )
+    if str(body.get("chunker") or HYBRID) != HYBRID:
+        return body
+    top = body.pop("max_tokens", None)
+    if top is not None and (isinstance(top, bool) or not isinstance(top, int) or top < 1):
+        raise InvalidRequest(f"chunking.max_tokens must be a positive integer, not {top!r}")
+    fits: list[JsonValue] = [
+        {"tokenizer": m.name, "max_tokens": m.default_budget if top is None else min(top, m.default_budget)}
+        for m in models
+    ]
+    body["chunker"] = HYBRID
+    body["fit"] = fits
+    return body
+
+
+def budgets(chunking: JsonObject) -> dict[str, int] | None:
+    """Tokenizer → the most tokens it counts in a chunk, of an experiment's (or the active) parameters: its `fit`,
+    or its tokenizer and max_tokens; None if its chunks have no top (a chunker without max_tokens)."""
+    fits = chunking.get("fit")
+    if isinstance(fits, list) and fits:
+        found: dict[str, int] = {}
+        for item in fits:
+            if isinstance(item, dict):
+                tokenizer, top = item.get("tokenizer"), item.get("max_tokens")
+                if isinstance(tokenizer, str) and isinstance(top, int) and not isinstance(top, bool):
+                    found[tokenizer] = top
+        return found or None
+    tokenizer, top = chunking.get("tokenizer"), chunking.get("max_tokens")
+    if isinstance(tokenizer, str) and isinstance(top, int) and not isinstance(top, bool):
+        return {tokenizer: top}
+    return None
+
+
+def uncovered(chunking: JsonObject, models: Sequence[EmbeddingModel], official: bool = False) -> list[str]:
+    """Why each model doesn't fit chunks made with `chunking` (none: they all do). A model fits if the chunks were
+    counted with its tokenizer within its passage budget (its official one for official chunks)."""
+    found = budgets(chunking)
+    problems: list[str] = []
+    for model in models:
+        budget = model.official_budget if official else model.budget
+        top = None if found is None else found.get(model.name)
+        if top is None:
+            counted = sorted(found) if found else "no top (a chunker without max_tokens)"
+            problems.append(f"{model.name} doesn't fit: the chunks were counted with {counted}")
+        elif top > budget:
+            problems.append(f"{model.name} doesn't fit: its chunks may have {top} tokens and it takes {budget}")
+    return problems
+
+
+def embeddings_limit(chunking: JsonObject, model: EmbeddingModel) -> int:
+    """The max_tokens of an embeddings experiment of `model` over chunks made with `chunking`: their top in its
+    tokens plus its special and prefix tokens; its largest limit if they have no top."""
+    top = (budgets(chunking) or {}).get(model.name)
+    return model.max_tokens if top is None else min(top + model.overhead, model.max_tokens)
 
 
 def _positive(value: JsonValue, where: str) -> None:

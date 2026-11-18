@@ -1,7 +1,7 @@
-"""The built-in templates (feature 044): production and laboratory. Each module does one thing and keeps it in data;
-these templates only pass ids from one module to the next."""
+"""The built-in templates (feature 044): production and laboratory; and experiments (feature 062). Each module does
+one thing and keeps it in data; these templates only pass ids from one module to the next."""
 
-from pipeline.config import LAB_TEMPLATE, TEMPLATE
+from pipeline.config import EXPERIMENTS_TEMPLATE, LAB_TEMPLATE, TEMPLATE
 from pipeline.models import CYCLE, Stage, Template
 
 PRODUCTION = Template(
@@ -51,4 +51,22 @@ LABORATORY = Template(
     ),
 )
 
-BUILTIN: dict[str, Template] = {t.id: t for t in (PRODUCTION, LABORATORY)}
+EXPERIMENTS = Template(
+    id=EXPERIMENTS_TEMPLATE,
+    name="Experimentos",
+    description=(
+        "data says which documents are parsed and the selection freezes how many and which; they go to a new"
+        " chunking experiment or are added to one that exists (only those it didn't have); data says when it"
+        " ended; then embeddings embeds its chunks with each model asked for, continuing the experiment of that"
+        " model it already has. With official, no chunking: the official chunks are embedded with each model"
+    ),
+    builtin=True,
+    stages=(
+        Stage("seleccionar", "data.parsed"),
+        Stage("chunkear", "chunking.extend"),
+        Stage("esperar_chunking", "data.wait_experiment"),
+        Stage("embeber", "embeddings.experiments"),
+    ),
+)
+
+BUILTIN: dict[str, Template] = {t.id: t for t in (PRODUCTION, LABORATORY, EXPERIMENTS)}

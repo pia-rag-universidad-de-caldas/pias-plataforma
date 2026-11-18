@@ -218,6 +218,24 @@ def _reusing(cycle: Stage, scored: Iteration, following: Iteration, changes: Jso
     )
 
 
+def _rewound(run: PipelineRun) -> Cursor:
+    """Where a resumed run goes on (feature 062): its cursor, or, at a stage that `rewinds` (the wait for a chunking
+    experiment), the last stage before it that gave what it needs, which then resumes its job."""
+    at = _at(run)
+    if at is None or at[1] is not None or _freezing(run):
+        return run.cursor
+    stage = at[0]
+    found = action(stage)
+    if not found.rewinds:
+        return run.cursor
+    needs = set(found.needs_of(stage))
+    for index in range(run.cursor.stage - 1, -1, -1):
+        earlier = run.template.stages[index]
+        if not earlier.is_cycle and needs & set(action(earlier).gives_of(earlier)):
+            return Cursor(index)
+    return run.cursor
+
+
 def _record(
     run: PipelineRun, stage: Stage, now: str, status: str, result: JsonValue = None, error: str | None = None
 ) -> PipelineRun:
@@ -472,7 +490,7 @@ class Engine:
         if run.status == RunStatus.QUEUED:
             return Engine.start(run, now)
         run = _with_part(run, PartStatus.RUNNING, now)  # a part that failed goes on from its stage (feature 056)
-        return replace(run, status=RunStatus.RUNNING, error=None, started=now)
+        return replace(run, status=RunStatus.RUNNING, error=None, started=now, cursor=_rewound(run))
 
     @staticmethod
     def event(run: PipelineRun, request: EventRequest, now: str) -> PipelineRun:

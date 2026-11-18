@@ -33,6 +33,7 @@ CHUNKED = "chunkeados"  # sha256s chunked into the official graph with the activ
 EMBEDDED = "embebidos"  # sha256s whose official chunks were embedded
 CHUNKING_EXPERIMENT = "experimento_chunking"  # a chunking experiment over the batch (id)
 EMBEDDINGS_EXPERIMENT = "experimento_embeddings"  # an embeddings experiment over a chunking experiment (id)
+EMBEDDINGS_EXPERIMENTS = "experimentos_embeddings"  # feature 062: one embeddings experiment per model (ids, in order)
 APPROVED_CHUNKING = "experimento_chunking_aprobado"
 APPROVED_EMBEDDINGS = "experimento_embeddings_aprobado"
 CHUNKING_APPLIED = "configuracion_chunking"  # the approved chunking configuration is now the active one

@@ -4,6 +4,7 @@ leaves for the next stage."""
 from dataclasses import dataclass, field
 
 import pytest
+from pipeline_fakes import OlderChunking, OlderData, OlderEmbeddings
 
 from pipeline.domain import CATALOG
 from pipeline.models import (
@@ -22,10 +23,7 @@ from pipeline.models import (
     ActionContext,
     ActionError,
     ActionOutput,
-    ChunkingPort,
-    DataPort,
     EmbeddingModel,
-    EmbeddingsPort,
     IdPage,
     IngestaPort,
     JobOutcome,
@@ -73,7 +71,7 @@ class Parsing(ParsingPort):
         return JobOutcome("p1", "done", None, tuple(s for s in done if s != "bad"), True)
 
 
-class Chunking(ChunkingPort):
+class Chunking(OlderChunking):
     def __init__(self) -> None:
         self.bodies: list[JsonObject] = []
         self.applied: list[str] = []
@@ -96,7 +94,7 @@ class Chunking(ChunkingPort):
         return JobOutcome("pr1", "finished", None, tuple(sha256s), True)
 
 
-class Embeddings(EmbeddingsPort):
+class Embeddings(OlderEmbeddings):
     def __init__(self) -> None:
         self.bodies: list[JsonObject] = []
         self.embedded: list[list[str]] = []
@@ -117,7 +115,7 @@ class Embeddings(EmbeddingsPort):
         self.applied.append(experiment)
 
 
-class Data(DataPort):
+class Data(OlderData):
     def json_page(self, page: int, per_page: int) -> IdPage:
         return IdPage(("j1", "j2"), 1)
 

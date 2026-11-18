@@ -104,7 +104,7 @@ RESOURCES: dict[tuple[str, str], Text] = {
     ("pipeline", "health"): Text("estado", "Si ingesta, parsing, chunking, embeddings, llm y data responden."),
     ("pipeline", "actions"): Text("acciones", "Las acciones que puede tener una etapa y qué necesitan y dan."),
     ("pipeline", "pipelines"): Text(
-        "plantillas", "Las plantillas de etapas (produccion, laboratorio y las propias) y su orden."
+        "plantillas", "Las plantillas de etapas (produccion, laboratorio, experimentos y las propias) y su orden."
     ),
     ("pipeline", "runs"): Text("corridas", "Lanzar y seguir corridas del pipeline; decidir y completar etapas."),
     ("pipeline", "inbox"): Text("bandeja", "Lo que está esperando a cada actor."),
@@ -432,13 +432,13 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "revisar etapas", "Si estas etapas pueden correr en ese orden; no guarda nada."
     ),
     ("pipeline", "GET", "/pipelines"): Text(
-        "listar plantillas", "produccion y laboratorio primero; luego las propias."
+        "listar plantillas", "produccion, laboratorio y experimentos primero; luego las propias."
     ),
     ("pipeline", "POST", "/pipelines"): Text("crear plantilla", "Una plantilla nueva con sus etapas."),
     ("pipeline", "GET", "/pipelines/{id}"): Text("ver plantilla", "Sus etapas en orden."),
     ("pipeline", "PUT", "/pipelines/{id}"): Text("reemplazar plantilla", "Nombre, descripción y etapas."),
     ("pipeline", "DELETE", "/pipelines/{id}"): Text(
-        "borrar plantilla", "produccion y laboratorio no se pueden borrar."
+        "borrar plantilla", "produccion, laboratorio y experimentos no se pueden borrar."
     ),
     ("pipeline", "PUT", "/pipelines/{id}/stages"): Text("reordenar etapas", "Todas las etapas en el orden nuevo."),
     ("pipeline", "POST", "/pipelines/{id}/stages/{stage}/move"): Text(
@@ -446,8 +446,9 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ),
     ("pipeline", "POST", "/runs"): Text(
         "lanzar corrida",
-        "produccion (scope new o all) o laboratorio (files y el par chunking + embeddings, más llm si se prueba);"
-        " con simulate solo muestra el lote.",
+        "produccion (scope new o all), laboratorio (files y el par chunking + embeddings, más llm si se prueba) o"
+        " experimentos (files, chunkear: experiment, extend u official, y embeber.models); con simulate solo muestra"
+        " el lote (y en experimentos, qué haría con cada modelo).",
     ),
     ("pipeline", "GET", "/runs"): Text("listar corridas", "La más nueva primero; se filtra por estado."),
     ("pipeline", "GET", "/runs/{id}"): Text("ver corrida", "Estado, etapa, lote, iteraciones y eventos."),

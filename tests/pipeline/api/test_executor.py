@@ -6,6 +6,7 @@ import time
 
 import pytest
 from fastapi import Response
+from pipeline_fakes import OlderChunking, OlderData, OlderEmbeddings
 
 from common.clock import now
 from pipeline.api.actor_registry import ActorRegistry
@@ -15,13 +16,10 @@ from pipeline.api.schemas import NewRun
 from pipeline.domain import LABORATORY, PRODUCTION, Engine, scoped
 from pipeline.models import (
     Actor,
-    ChunkingPort,
     ConflictError,
-    DataPort,
     Decision,
     DecisionKind,
     EmbeddingModel,
-    EmbeddingsPort,
     IdPage,
     IngestaPort,
     InvalidRequest,
@@ -102,7 +100,7 @@ class FakeParsing(ParsingPort):
         return JobOutcome("p1", "done", None, tuple(done), True)
 
 
-class FakeChunking(ChunkingPort):
+class FakeChunking(OlderChunking):
     def __init__(self) -> None:
         self.bodies: list[JsonObject] = []
         self.applied: list[str] = []
@@ -123,7 +121,7 @@ class FakeChunking(ChunkingPort):
         return JobOutcome("pr1", "finished", None, tuple(sha256s), True)
 
 
-class FakeEmbeddings(EmbeddingsPort):
+class FakeEmbeddings(OlderEmbeddings):
     def __init__(self) -> None:
         self.bodies: list[JsonObject] = []
         self.applied: list[str] = []
@@ -144,7 +142,7 @@ class FakeEmbeddings(EmbeddingsPort):
         self.applied.append(experiment)
 
 
-class FakeData(DataPort):
+class FakeData(OlderData):
     def json_page(self, page: int, per_page: int) -> IdPage:
         return IdPage(("sha0", "new1", "new2"), 1)
 

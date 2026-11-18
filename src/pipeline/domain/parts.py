@@ -16,7 +16,7 @@ from .merge import deep_merge
 PART_ACTIONS = frozenset({"parsing.parse_all", "parsing.parse", "chunking.promote", "embeddings.embed"})
 ANCHOR = "chunking.promote"  # a block is built around the official chunking
 PART_GIVES = frozenset({PARSED, CHUNKED, EMBEDDED})  # what the block's stages give for each part (added up in the run)
-SELECT_ACTION = "ingesta.chunkable"  # a stage that reads `files` itself
+SELECT_ACTIONS = frozenset({"ingesta.chunkable", "data.parsed"})  # the stages that read `files` themselves
 PARTS_ACTION = "pipeline.parts"  # the internal task that freezes the batch (it isn't in the catalog)
 PARTS_STAGE = Stage("partes", PARTS_ACTION)  # how that task shows in the records
 
@@ -35,7 +35,7 @@ def part_block(stages: Sequence[Stage]) -> tuple[int, int] | None:
 
 
 def selects(stages: Sequence[Stage]) -> bool:
-    return any(s.action == SELECT_ACTION for s in stages)
+    return any(s.action in SELECT_ACTIONS for s in stages)
 
 
 def batched(stages: Sequence[Stage], has_files: bool, part_size: int | None) -> bool:
@@ -50,8 +50,8 @@ def check_parts(stages: Sequence[Stage], request: RunRequest) -> None:
     block = part_block(stages)
     if request.files is not None and block is None and not selects(stages):
         raise InvalidRequest(
-            "`files` only goes with a template that selects files (ingesta.chunkable) or chunks into the official"
-            " graph (produccion)"
+            "`files` only goes with a template that selects files (ingesta.chunkable, data.parsed) or chunks into"
+            " the official graph (produccion)"
         )
     if request.part_size is not None:
         if request.part_size < 1:

@@ -1,7 +1,7 @@
 """Ingesta's stages: freezing a batch of its chunkable files, and running an ingestion (which puts the current files
 in data as RAW nodes, feature 042)."""
 
-from pipeline.domain.batches import collect, unique
+from pipeline.domain.batches import collect, sampled, unique
 from pipeline.domain.codec import selection_from_json
 from pipeline.models import (
     FILE_BATCH,
@@ -56,6 +56,8 @@ def selected(context: ActionContext, selection: Selection) -> list[str]:
         found = ingesta.page(selection, page, per_page)
         return found.sha256s, found.pages, found.reorganized
 
+    if selection.sample is not None:  # after the filters, over every page (feature 062)
+        return sampled(collect(selection, fetch), selection.sample, selection.seed)
     return collect(selection, fetch)
 
 

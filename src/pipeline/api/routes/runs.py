@@ -9,7 +9,7 @@ from pipeline.api.dependencies import Runner, Store
 from pipeline.api.schemas import CompleteBody, DecisionBody, EventBody, NewRun, RunStarted, RunSummary, RunView, error
 from pipeline.api.templates import find
 from pipeline.api.views import run_summary, run_view
-from pipeline.domain import SELECT, Engine, scoped
+from pipeline.domain import PARSED_SELECT, SELECT, Engine, experiments, scoped
 from pipeline.domain.codec import selection_from_json
 from pipeline.models import (
     FILE_BATCH,
@@ -17,6 +17,7 @@ from pipeline.models import (
     Decision,
     DecisionKind,
     EventRequest,
+    JsonObject,
     NotFoundError,
     RunRequest,
     RunStatus,
@@ -35,7 +36,8 @@ _DOWN = error(503, "ingesta, parsing, chunking, embeddings, llm or data didn't a
     "",
     status_code=status.HTTP_202_ACCEPTED,
     responses={200: {"model": RunStarted, "description": "simulate: the batch the first selection would take"}}
-    | error(404, "there is no template with that id")
+    | error(404, "there is no template with that id (or chunking experiment to extend)")
+    | error(409, "the chunking experiment to extend is in line or running")
     | error(
         422,
         "a template that can't run, malformed files, params or scope, a pair that doesn't fit or an llm"
@@ -49,10 +51,13 @@ def start_run(store: Store, runner: Runner, new: NewRun, response: Response) -> 
     and its llm (if any) against llm's models (admitted and downloaded). With `simulate`, only checks it and answers
     the batch its first stage would select, if it is ingesta.chunkable, or the batch a production run by batch or by
     parts would freeze (200, nothing stored). `files` or `part_size` a template doesn't read is a 422 (feature 056).
-    With `part_size` the batch goes a part at a time through parse → chunk → embed (`parts` in the run)."""
+    With `part_size` the batch goes a part at a time through parse → chunk → embed (`parts` in the run).
+    experimentos (feature 062): `params.chunkear` = exactly one of experiment / extend / official and
+    `params.embeber.models`; every model must fit the chunks (422 with the one that doesn't), an experiment to
+    extend must exist (404) and not be in line or running (409); simulate also answers its `plan`."""
     files = None if new.files is None else selection_from_json(new.files)
     template = find(store, new.template)
-    params = scoped(template.stages, dict(new.params), new.scope)
+    params = experiments.prepared(template.stages, scoped(template.stages, dict(new.params), new.scope))
     request = RunRequest(new.template, new.name, files, params, new.part_size)
     run = Engine.new(uuid4().hex[:12], request, template, now())
     if new.simulate:
@@ -61,6 +66,14 @@ def start_run(store: Store, runner: Runner, new: NewRun, response: Response) -> 
         started = Engine.start(run, now())
         step = Engine.next(started)
         batch: list[str] = []
+        if step is not None and step.kind == StageKind.TASK and step.action.name == PARSED_SELECT:
+            output = step.action.run(Engine.context(started, runner.modules, store))
+            selected = output.artifacts.get(FILE_BATCH)
+            batch = [str(s) for s in selected] if isinstance(selected, list) else []
+            asked = output.result.get("selection") if isinstance(output.result, dict) else None
+            asked_files: JsonObject = asked if isinstance(asked, dict) else {"all": True}
+            plan = experiments.plan(template.stages, params, asked_files, batch, runner.modules)
+            return RunStarted("simulated", None, batch, plan)
         if step is not None and step.kind == StageKind.TASK and step.action.name == SELECT:
             context = Engine.context(started, runner.modules, store)
         elif Engine.batched(run):  # production by batch or by parts (feature 056): the batch it would freeze
@@ -124,7 +137,9 @@ def add_event(runner: Runner, id: str, body: EventBody) -> RunView:
 
 @router.post("/{id}/resume", responses=_NOT_FOUND | error(409, "the run isn't failed nor interrupted") | _DOWN)
 def resume(runner: Runner, id: str) -> RunView:
-    """Runs a failed or interrupted run again from the stage it stopped at (that stage is repeated)."""
+    """Runs a failed or interrupted run again from the stage it stopped at (that stage is repeated). Waiting for a
+    chunking experiment (experimentos, feature 062), it goes back to the stage that started it, which resumes it;
+    embedding continues each model's experiment."""
     run = runner.resume(id)
     return run_view(run, runner.status(run))
 

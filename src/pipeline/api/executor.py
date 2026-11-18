@@ -18,7 +18,7 @@ from dataclasses import replace
 
 from common.clock import now
 from common.logs import brief
-from pipeline.domain import Engine, check_cycles, fit, lab_cycles
+from pipeline.domain import Engine, check_cycles, experiments, fit, lab_cycles
 from pipeline.models import (
     Completion,
     ConflictError,
@@ -155,9 +155,12 @@ class Executor:
 
     def check(self, run: PipelineRun) -> None:
         """InvalidRequest (422) if a laboratory cycle's first pair of configurations doesn't fit the embeddings model,
-        or its llm isn't admitted and downloaded: checked before anything is launched."""
+        or its llm isn't admitted and downloaded, or a model of an experiments run doesn't fit its chunks (404/409 for
+        an experiment to extend that doesn't exist or is running): checked before anything is launched."""
         if lab_cycles(run.template.stages):
             check_cycles(run.template.stages, run.params, self.modules.embeddings.models(), self.modules.llm.models)
+        if experiments.is_experiments(run.template.stages):  # feature 062: every model fits the chunks
+            experiments.check(run.template.stages, run.params, self.modules)
 
     def launch(self, run: PipelineRun) -> PipelineRun:
         """Stores a new (queued) run and starts it."""

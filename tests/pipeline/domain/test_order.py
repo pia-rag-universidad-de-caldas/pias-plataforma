@@ -24,8 +24,8 @@ def test_the_builtin_templates_are_valid(template: Template) -> None:
     assert accepted(template.stages)
 
 
-def test_the_builtin_templates_are_production_and_laboratory_only() -> None:
-    assert sorted(BUILTIN) == ["laboratorio", "produccion"]
+def test_the_builtin_templates_are_production_laboratory_and_experiments() -> None:
+    assert sorted(BUILTIN) == ["experimentos", "laboratorio", "produccion"]
 
 
 def test_the_laboratory_applies_the_llm_after_the_embeddings() -> None:

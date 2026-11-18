@@ -1,5 +1,7 @@
 """Freezing a batch: the ids a selection takes, page after page, so every iteration of a cycle works on the same."""
 
+import hashlib
+import random
 from collections.abc import Callable
 
 from pipeline.config import MAX_SELECT_PER_PAGE, SELECT_PER_PAGE
@@ -36,3 +38,16 @@ def collect(selection: Selection, fetch: PageFetch) -> list[str]:
             break
         page += 1
     return unique(ids)
+
+
+def sampled(ids: list[str], size: int, seed: int | None) -> list[str]:
+    """`size` of `ids` at random (all of them if there are fewer), in the order by sha256. With `seed` the same ids
+    always give the same sample: ordered by the hash of seed + sha256 (as data samples, feature 062)."""
+    ordered = sorted(set(ids))
+    if size >= len(ordered):
+        return ordered
+    if seed is None:
+        chosen = random.sample(ordered, size)
+    else:
+        chosen = sorted(ordered, key=lambda s: hashlib.sha256(f"{seed}{s}".encode()).hexdigest())[:size]
+    return sorted(chosen)

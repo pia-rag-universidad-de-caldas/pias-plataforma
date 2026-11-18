@@ -20,7 +20,7 @@ from pipeline.models.results import (
 
 _STAGE_KEYS = frozenset({"id", "action", "params", "actor", "stages", "max_iterations", "needs", "gives"})
 _SELECTION_KEYS = frozenset(
-    {"all", "pages", "per_page", "sha256s", "from_run", "types", "year", "month", "week", "code"}
+    {"all", "pages", "per_page", "sha256s", "from_run", "sample", "seed", "types", "year", "month", "week", "code"}
 )
 
 
@@ -141,22 +141,47 @@ def selection_from_json(value: JsonValue, where: str = "files") -> Selection:
         per_page=_optional_integer(raw.get("per_page"), f"{where}.per_page"),
         sha256s=_texts(raw.get("sha256s"), f"{where}.sha256s"),
         from_run=_optional_text(raw.get("from_run"), f"{where}.from_run"),
+        sample=_optional_integer(raw.get("sample"), f"{where}.sample"),
+        seed=_optional_integer(raw.get("seed"), f"{where}.seed"),
         types=_texts(raw.get("types"), f"{where}.types"),
         year=_optional_integer(raw.get("year"), f"{where}.year"),
         month=_optional_integer(raw.get("month"), f"{where}.month"),
         week=_optional_text(raw.get("week"), f"{where}.week"),
         code=_optional_text(raw.get("code"), f"{where}.code"),
     )
-    ways = [selection.all, selection.pages is not None, bool(selection.sha256s), selection.from_run is not None]
-    if sum(ways) != 1:
-        raise InvalidRequest(f"{where}: exactly one of `all`, `pages`, `sha256s` and `from_run`")
-    if (selection.sha256s or selection.from_run) and (selection.filtered or selection.per_page is not None):
-        raise InvalidRequest(f"{where}: the filters and `per_page` only go with `all` or `pages`")
+    _check_selection(selection, where)
+    return selection
+
+
+def _check_selection(selection: Selection, where: str) -> None:
+    """The rules of `files` (feature 062), each a 422 that says which."""
+    ways = {
+        "all": selection.all,
+        "pages": selection.pages is not None,
+        "sha256s": bool(selection.sha256s),
+        "sample": selection.sample is not None,
+        "from_run": selection.from_run is not None,
+    }
+    if sum(ways.values()) != 1:
+        raise InvalidRequest(f"{where}: exactly one of `all`, `pages`, `sha256s`, `sample` and `from_run`")
+    if selection.pages is not None and selection.per_page is None:
+        raise InvalidRequest(f"{where}: `pages` needs `per_page`")
+    if selection.per_page is not None and selection.pages is None:
+        raise InvalidRequest(f"{where}: `per_page` only goes with `pages`")
+    if selection.seed is not None and selection.sample is None:
+        raise InvalidRequest(f"{where}: `seed` only goes with `sample`")
+    if (selection.sha256s or selection.from_run) and selection.filtered:
+        raise InvalidRequest(f"{where}: the filters only go with `all`, `pages` or `sample`, not with `sha256s`")
+    if selection.month is not None and selection.year is None:
+        raise InvalidRequest(f"{where}: `month` only goes with `year`")
+    if selection.week is not None and selection.month is None:
+        raise InvalidRequest(f"{where}: `week` only goes with `month`")
     if selection.per_page is not None and selection.per_page < 1:
         raise InvalidRequest(f"{where}.per_page must be at least 1")
+    if selection.sample is not None and selection.sample < 1:
+        raise InvalidRequest(f"{where}.sample must be at least 1")
     if selection.month is not None and not 1 <= selection.month <= 12:
         raise InvalidRequest(f"{where}.month must be between 1 and 12")
-    return selection
 
 
 def selection_to_json(selection: Selection) -> JsonObject:
@@ -173,6 +198,9 @@ def selection_to_json(selection: Selection) -> JsonObject:
         body["from_run"] = selection.from_run
     if selection.types:
         body["types"] = list(selection.types)
+    for key, value in (("sample", selection.sample), ("seed", selection.seed)):
+        if value is not None:
+            body[key] = value
     for key, value in (("year", selection.year), ("month", selection.month)):
         if value is not None:
             body[key] = value

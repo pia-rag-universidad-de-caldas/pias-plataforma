@@ -4,6 +4,7 @@ from common.config import MAX_PER_PAGE, PER_PAGE
 
 TEMPLATE = "produccion"  # the default template (POST /pipeline/runs without `template`); it can't be deleted
 LAB_TEMPLATE = "laboratorio"
+EXPERIMENTS_TEMPLATE = "experimentos"  # feature 062: choose parsed documents, chunk them in an experiment, embed
 ACTORS = ("lab",)  # known actors at start, without callback_url (feature 044: the laboratory's only actor)
 SCOPES = ("new", "all")  # what a production run chunks and embeds: the freshly parsed, or every parsed document
 
@@ -41,3 +42,15 @@ SUCCEEDED = frozenset({"finished", "done"})  # one that ended well
 # The graph label of an embeddings experiment (feature 046), for PIPE_USA: the iteration links it as it links the
 # chunking ones (it is also in the iteration's `experimentos_embeddings`). None would leave it unlinked.
 EMBEDDINGS_EXPERIMENT_LABEL: str | None = "EXP_EMBEDDINGS"
+
+# Feature 062: the experiments pipeline.
+DATA_SELECT = (
+    "/documents/select"  # POST {universe, files, exclude_experiment?, page, per_page} → {total, sha256s, pages}
+)
+DATA_EXPERIMENT = "/nodes/EXPERIMENTO"  # GET /{id}?omit=...: the chunking experiment's `estado`, as data has it
+EXPERIMENT_OMIT = ("documentos", "resultados", "progreso")  # what the wait doesn't need of an EXPERIMENTO
+PARSED_UNIVERSE = "parsed"  # the parsed JSON (parseado/parcial): what a chunking experiment can take
+CHUNKED_UNIVERSE = "chunked"  # the officially chunked JSON (fragmentado): what `official` embeds
+CHUNKING_CONFIG = "/config"  # GET: the active configuration (`chunking`: its resolved parameters)
+CHUNKING_GOES_ON = frozenset({"finished", "partial"})  # an experiment that ended: embeddings takes what it chunked
+CHUNKING_RESUMABLE = frozenset({"partial", "failed", "interrupted"})  # POST /chunking/experiments/{id}/resume takes it

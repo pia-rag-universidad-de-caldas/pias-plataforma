@@ -4,6 +4,7 @@ import logging
 import time
 
 import pytest
+from pipeline_fakes import OlderChunking, OlderData, OlderEmbeddings
 
 from common.clock import now
 from pipeline.api.actor_registry import ActorRegistry
@@ -11,10 +12,7 @@ from pipeline.api.executor import Executor
 from pipeline.domain import LABORATORY, Engine
 from pipeline.models import (
     Actor,
-    ChunkingPort,
-    DataPort,
     EmbeddingModel,
-    EmbeddingsPort,
     IdPage,
     IngestaPort,
     JobOutcome,
@@ -87,7 +85,7 @@ class Parsing(ParsingPort):
         return JobOutcome("p1", "done", None, tuple(sha256s), True)
 
 
-class Chunking(ChunkingPort):
+class Chunking(OlderChunking):
     def experiment(self, body: JsonObject, watch: JobWatch | None = None) -> JobOutcome:
         return JobOutcome("exp1", "finished", succeeded=True)
 
@@ -98,7 +96,7 @@ class Chunking(ChunkingPort):
         return JobOutcome("pr1", "finished", None, tuple(sha256s), True)
 
 
-class Embeddings(EmbeddingsPort):
+class Embeddings(OlderEmbeddings):
     def models(self) -> list[EmbeddingModel]:
         return [EmbeddingModel("m", 128, 512, True)]
 
@@ -112,7 +110,7 @@ class Embeddings(EmbeddingsPort):
         pass
 
 
-class Data(DataPort):
+class Data(OlderData):
     def json_page(self, page: int, per_page: int) -> IdPage:
         return IdPage(("j1",), 1)
 

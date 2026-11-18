@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Mapping
 
 import httpx
 
-from common.http import CONFLICT, BaseHttpClient, Json, segment
+from common.http import CONFLICT, NOT_FOUND, BaseHttpClient, Json, detail, segment
 from pipeline.config import ALIVE, BUSY_RETRY, EXPERIMENT_TIMEOUT, POLL_INTERVAL, SUCCEEDED
 from pipeline.models import (
     ActionError,
@@ -65,7 +65,14 @@ class JobClient(BaseHttpClient):
         self._clock = clock
         self._timeout = timeout
 
-    def _start(self, route: str, body: JsonObject, deadline: float, watch: JobWatch | None = None) -> str:
+    def _deadline(self) -> float:
+        return self._clock() + self._timeout
+
+    def _post_waiting(
+        self, route: str, body: JsonObject | None, deadline: float, watch: JobWatch | None = None
+    ) -> httpx.Response:
+        """A successful POST, waiting out a 409 (the module's line is full) every BUSY_RETRY; a 404 is
+        NotFoundError and any other 4xx RejectedError. A cancelled run sends nothing."""
         while True:
             if watch is not None and watch.cancelled:
                 raise ActionError(CANCELLED)
@@ -75,8 +82,14 @@ class JobClient(BaseHttpClient):
             if self._clock() > deadline:
                 raise UnavailableError(f"{self._service} stayed busy for {self._timeout:.0f}s")
             self._sleep(BUSY_RETRY)
+        if response.status_code == NOT_FOUND:
+            raise NotFoundError(f"{self._service}: {detail(response)}")
         if not response.is_success:
             raise self._rejected("POST", route, response)
+        return response
+
+    def _start(self, route: str, body: JsonObject, deadline: float, watch: JobWatch | None = None) -> str:
+        response = self._post_waiting(route, body, deadline, watch)
         id = self._object(self._json(response), f"answer of POST {route}").get("id")
         if not isinstance(id, str) or not id:
             raise UnavailableError(f"{self._service} started something without id: {response.text[:300]}")

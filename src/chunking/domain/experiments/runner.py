@@ -43,6 +43,15 @@ class Resolution:
     unparsed: list[str]
 
 
+@dataclass(frozen=True)
+class Addition:
+    """Documents asked to enter an experiment (feature 062), told apart."""
+
+    added: list[str]  # parsed and new: they enter its list
+    already: list[str]  # it had them
+    unparsed: list[str]  # new but without a parse: they don't enter
+
+
 def _ignore(_: object) -> None:
     pass
 
@@ -61,6 +70,31 @@ class ExperimentRunner:
             document = store.document(sha256)
             (parsed if document is not None and document.parsed else unparsed).append(sha256)
         return Resolution(parsed, unparsed)
+
+    @staticmethod
+    def listed(store: ExperimentStore, request: ExperimentRequest, id: str) -> list[str]:
+        """An experiment's frozen list: its sha256s, those of the experiment it came from or, of one of every parsed
+        JSON (feature 059), those it got to (its EXP_DOCUMENTO)."""
+        if request.all:
+            return store.documents(id)
+        asked = request.sha256s or (store.documents(request.from_experiment) if request.from_experiment else [])
+        return list(dict.fromkeys(asked))
+
+    @staticmethod
+    def addition(store: ExperimentStore, listed: Sequence[str], asked: Sequence[str]) -> Addition:
+        """What adding `asked` to a frozen list does (feature 062): the new parsed ones enter, in the order asked; one
+        it has is `already`; a new one without a parse is `unparsed` and doesn't enter."""
+        have = set(listed)
+        added: list[str] = []
+        already: list[str] = []
+        unparsed: list[str] = []
+        for sha256 in dict.fromkeys(asked):
+            if sha256 in have:
+                already.append(sha256)
+                continue
+            document = store.document(sha256)
+            (added if document is not None and document.parsed else unparsed).append(sha256)
+        return Addition(added, already, unparsed)
 
     @staticmethod
     def pending(

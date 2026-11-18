@@ -56,6 +56,29 @@ RETURN count(r) AS total,
        sum(0) AS errors,
        sum(CASE WHEN r[$fingerprint_key] IS NULL THEN 1 ELSE 0 END) AS never
 """
+# Feature 062: over the chunked documents (EXP_DOCUMENTO fragmentado) of the chunking experiment an embeddings
+# experiment embeds (EXP_USA), done = every chunk of it has a vector of that embeddings experiment (a document is
+# embedded in one batch, and chunking it again removes its chunks and their vectors: then it is missing again).
+_EXPERIMENT_EMBEDDED: LiteralString = """
+MATCH (x:EXP_EMBEDDINGS {id: $experiment})-[:EXP_USA]->(:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(d:EXP_DOCUMENTO)
+WHERE d.estado = 'fragmentado'
+WITH d, NOT EXISTS {
+       MATCH (d)-[:EXP_TIENE_SECCION]->(:EXP_SECCION)-[:EXP_TIENE_CHUNK]->(c:EXP_CHUNK)
+       WHERE NOT EXISTS { MATCH (c)-[:EXP_TIENE_VECTOR]->(:EXP_EMBED)<-[:EXP_GENERA_VECTOR]-(x) } } AS done
+WITH d AS r, done
+"""
+_EXPERIMENT_COUNTS: LiteralString = """
+RETURN count(r) AS total,
+       sum(CASE WHEN done THEN 1 ELSE 0 END) AS done,
+       sum(0) AS partial,
+       sum(0) AS errors,
+       sum(CASE WHEN done THEN 0 ELSE 1 END) AS never
+"""
+_EXPERIMENT_IDS: LiteralString = """
+WITH r, done WHERE $done IS NULL OR done = $done
+RETURN coalesce(r.sha256, last(split(r.id, ':'))) AS id ORDER BY id SKIP $skip LIMIT $limit
+"""
+_EMBEDDINGS_EXPERIMENT: LiteralString = "MATCH (x:EXP_EMBEDDINGS {id: $experiment}) RETURN x.id AS id"
 _IDS: LiteralString = """
 WITH r, done WHERE $done IS NULL OR done = $done
 RETURN r.id AS id ORDER BY id SKIP $skip LIMIT $limit
@@ -92,6 +115,19 @@ class ProgressRepository:
     def embedding_counts(self, property: str) -> dict[str, int]:
         """`partial`: embedded with that model, but over chunks the JSON no longer has (or before feature 057)."""
         return _counts(self._graph.read(_EMBEDDED + _EMBEDDING_COUNTS, embedding_keys(property))[0])
+
+    def embeddings_experiment_exists(self, experiment: str) -> bool:
+        return bool(self._graph.read(_EMBEDDINGS_EXPERIMENT, {"experiment": experiment}))
+
+    def experiment_embedding_counts(self, experiment: str) -> dict[str, int]:
+        """Feature 062: `never` = the chunked documents of its chunking experiment without its vectors."""
+        rows = self._graph.read(_EXPERIMENT_EMBEDDED + _EXPERIMENT_COUNTS, {"experiment": experiment})
+        return _counts(rows[0]) if rows else dict.fromkeys(("total", "done", "partial", "errors", "never"), 0)
+
+    def experiment_embedding_ids(self, done: bool | None, experiment: str, skip: int, limit: int) -> list[str]:
+        parameters: Parameters = {"experiment": experiment, "done": done, "skip": skip, "limit": limit}
+        rows = self._graph.read(_EXPERIMENT_EMBEDDED + _EXPERIMENT_IDS, parameters)
+        return [str(row["id"]) for row in rows]
 
     def embedding_ids(self, done: bool | None, property: str, skip: int, limit: int) -> list[str]:
         parameters: Parameters = {**embedding_keys(property), "done": done, "skip": skip, "limit": limit}

@@ -1,6 +1,7 @@
 """The routes of chunking (features 043 and 045) over fake stores: experiments, the active configuration and the runs.
 No data, no docling-core: what would run in line is caught before it starts."""
 
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from importlib import import_module
@@ -31,7 +32,7 @@ from chunking.models import (
     RunStatus,
 )
 
-A, B = "a" * 64, "b" * 64
+A, B, C = "a" * 64, "b" * 64, "c" * 64
 PARAMETERS = Parameters.resolve(RequestedChunking(), "2")
 
 
@@ -73,7 +74,7 @@ class Store:
         self.parsed = 3  # parsed JSON data has (feature 059)
 
     def document(self, sha256: str) -> ParsedDocument | None:
-        return ParsedDocument(sha256, "parseado", "p", "stored") if sha256 == A else None
+        return ParsedDocument(sha256, "parseado", "p", "stored") if sha256 in (A, C) else None
 
     def save(self, batch: GraphBatch) -> None:
         self.saved.append(batch)
@@ -438,3 +439,69 @@ def test_cancelling_a_run_asks_it_to_stop_and_an_unknown_one_is_404(client: Test
     started = client.post("/runs", json={"sha256s": [A]}).json()["id"]  # never queued: launch was replaced
     answer = client.post(f"/runs/{started}/cancel")
     assert answer.status_code == 200 and answer.json()["cancel_requested"] is True
+
+
+# Feature 062: documents added to an experiment, and `fit`.
+
+
+def test_adding_documents_puts_the_new_parsed_ones_in_its_list(
+    client: TestClient, store: Store, lines: list[tuple[Any, ...]]
+) -> None:
+    answer = client.post("/experiments/done/documents", json={"sha256s": [A, C, "d" * 64]})
+    assert answer.status_code == 202
+    assert {k: answer.json()[k] for k in ("added", "already", "unparsed", "total")} == {
+        "added": [C],
+        "already": [A],
+        "unparsed": ["d" * 64],
+        "total": 3,
+    }
+    [arguments] = lines
+    assert (arguments[5].sha256s, arguments[5].parameters) == ([A, B, C], PARAMETERS)  # its own configuration
+    stored = store.saved[-1].nodes[0].properties
+    assert stored["estado"] == "queued" and f'"{C}"' in str(stored["documentos"])
+    assert [s["kind"] for s in json.loads(str(stored["selecciones"]))] == ["created", "added"]
+
+
+def test_simulating_an_addition_stores_nothing(client: TestClient, store: Store, launched: list[str]) -> None:
+    answer = client.post("/experiments/done/documents", json={"sha256s": [C], "simulate": True})
+    assert answer.status_code == 200 and answer.json()["status"] == "simulated"
+    assert store.saved == [] and launched == []
+
+
+@pytest.mark.parametrize(("id", "code"), [("nope", 404), ("done", 409)])
+def test_an_addition_without_anything_new_or_experiment_is_refused(client: TestClient, id: str, code: int) -> None:
+    assert client.post(f"/experiments/{id}/documents", json={"sha256s": [A, B]}).status_code == code
+
+
+def test_documents_cant_be_added_while_it_runs(client: TestClient, launched: list[str]) -> None:
+    client.post("/experiments/half/resume")  # now in line in this server
+    assert client.post("/experiments/half/documents", json={"sha256s": [C]}).status_code == 409
+
+
+def test_an_experiment_of_before_says_its_creation_as_its_only_selection(client: TestClient) -> None:
+    [selection] = client.get("/experiments/done").json()["selections"]
+    assert (selection["kind"], selection["at"]) == ("created", "2026")
+
+
+MINI, E5 = PARAMETERS.tokenizer, "intfloat/multilingual-e5-base"
+FIT = [{"tokenizer": MINI, "max_tokens": 126}, {"tokenizer": E5, "max_tokens": 500}]
+
+
+def test_the_active_configuration_can_fit_several_tokenizers(client: TestClient, store: Store) -> None:
+    body = client.put("/config", json={"fit": FIT}).json()
+    assert body["chunking"] == {"chunker": "hybrid", "merge_peers": True, "fit": FIT}
+    assert store.config is not None and store.config.requested.fit is not None
+
+
+@pytest.mark.parametrize(
+    "body", [{"fit": FIT, "max_tokens": 64}, {"fit": FIT, "chunker": "page"}, {"fit": []}, {"fit": [FIT[0]] * 2}]
+)
+def test_a_fit_that_cant_be_is_422(client: TestClient, body: dict[str, object]) -> None:
+    assert client.put("/config", json=body).status_code == 422
+
+
+def test_patch_keeps_the_fit_unless_a_tokenizer_or_max_tokens_comes(client: TestClient) -> None:
+    client.put("/config", json={"fit": FIT})
+    assert client.patch("/config", json={"merge_peers": False}).json()["chunking"]["fit"] == FIT
+    body = client.patch("/config", json={"max_tokens": 100}).json()["chunking"]
+    assert "fit" not in body and body["max_tokens"] == 100

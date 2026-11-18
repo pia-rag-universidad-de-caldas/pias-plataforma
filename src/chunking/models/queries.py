@@ -1,9 +1,18 @@
 """What chunking reads back to answer (feature 043): experiments, as stored, and their comparison."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .concepts import ChunkingParameters
 from .results import ExperimentProgress, ExperimentResults, ExperimentStatus
+
+
+@dataclass(frozen=True)
+class ExperimentSelection:
+    """One time documents entered an experiment (feature 062): when it was created, or a POST .../documents."""
+
+    at: str  # ISO
+    kind: str  # created or added
+    documents: int  # how many entered then
 
 
 @dataclass(frozen=True)
@@ -25,6 +34,7 @@ class ExperimentRecord:
     started: str | None = None  # when its turn came
     parameters: ChunkingParameters | None = None  # chunking_json, parsed
     all: bool = False  # it took every parsed JSON (feature 059): documents_json says "all": true
+    selections: list[ExperimentSelection] = field(default_factory=list)  # feature 062; one of before: none stored
 
 
 @dataclass(frozen=True)

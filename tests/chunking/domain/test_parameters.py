@@ -1,10 +1,20 @@
 """Parameters (feature 043): the configurable part resolved, checked and, for POST /runs, the active one."""
 
+from dataclasses import replace
+
 import pytest
 
 from chunking.config import CHUNKING_VERSION
 from chunking.domain import InvalidParameters, Parameters
-from chunking.models import ActiveConfig, ConfigOrigin, DoclingChunker, NoConfiguration, RequestedChunking
+from chunking.models import (
+    ActiveConfig,
+    ConfigOrigin,
+    DoclingChunker,
+    NoConfiguration,
+    RequestedChunking,
+    TokenBudget,
+    fitted_count,
+)
 
 MULTILINGUAL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
@@ -78,3 +88,59 @@ def test_without_any_usable_configuration_there_is_none(monkeypatch: pytest.Monk
     monkeypatch.setattr("chunking.domain.parameters.TOKENIZERS", ())
     with pytest.raises(NoConfiguration, match="defecto"):
         Parameters.active(None, "")
+
+
+# Feature 062: fit, several tokenizers at once.
+
+E5 = "intfloat/multilingual-e5-base"
+FIT = (TokenBudget(MULTILINGUAL, 126), TokenBudget(E5, 300))
+
+
+def test_fit_takes_its_first_tokenizer_for_the_tokens_of_a_chunk() -> None:
+    resolved = Parameters.resolve(RequestedChunking(fit=FIT), "")
+    assert (resolved.tokenizer, resolved.max_tokens, resolved.fit, resolved.merge_peers) == (
+        MULTILINGUAL,
+        126,
+        FIT,
+        True,
+    )
+    assert Parameters.requested(resolved) == RequestedChunking(DoclingChunker.HYBRID, merge_peers=True, fit=FIT)
+
+
+def test_fit_enters_the_fingerprint_but_an_empty_one_leaves_it_as_before() -> None:
+    plain = Parameters.resolve(RequestedChunking(), "")
+    assert replace(plain, fit=()).fingerprint == plain.fingerprint
+    assert replace(plain, fit=FIT).fingerprint != plain.fingerprint
+
+
+@pytest.mark.parametrize(
+    ("asked", "problem"),
+    [
+        (RequestedChunking(DoclingChunker.PAGE, fit=FIT), "only goes with the hybrid"),
+        (RequestedChunking(tokenizer=MULTILINGUAL, fit=FIT), "not both"),
+        (RequestedChunking(max_tokens=64, fit=FIT), "not both"),
+        (RequestedChunking(fit=()), "at least one"),
+        (RequestedChunking(fit=(FIT[0], FIT[0])), "repeats"),
+        (RequestedChunking(fit=(TokenBudget("any/model", 64),)), "isn't allowed"),
+        (RequestedChunking(fit=(TokenBudget(E5, 4),)), "between"),
+    ],
+)
+def test_a_fit_that_cant_be_is_invalid(asked: RequestedChunking, problem: str) -> None:
+    with pytest.raises(InvalidParameters, match=problem):
+        Parameters.resolve(asked, "")
+
+
+@pytest.mark.parametrize("model", ["intfloat/multilingual-e5-base", "BAAI/bge-m3"])
+def test_the_tokenizers_of_the_other_embedding_models_are_allowed(model: str) -> None:
+    assert Parameters.resolve(RequestedChunking(tokenizer=model), "").tokenizer == model
+
+
+@pytest.mark.parametrize("budgets", [[126, 300], [100, 100, 512], [16, 8192]])
+def test_the_fitted_count_is_within_the_smallest_budget_exactly_when_each_count_is_within_its_own(
+    budgets: list[int],
+) -> None:
+    smallest = min(budgets)
+    for scale in range(0, 3 * max(budgets), 7):
+        counts = [scale * b // max(budgets) + i for i, b in enumerate(budgets)]
+        fits = all(c <= b for c, b in zip(counts, budgets, strict=True))
+        assert (fitted_count(counts, budgets) <= smallest) is fits

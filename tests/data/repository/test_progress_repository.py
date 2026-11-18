@@ -74,3 +74,29 @@ def test_listing_all_takes_the_done_and_the_missing_ones(real_graph: GraphAdapte
     every = ProgressRepository(real_graph).chunking_ids(None, None, 0, 10_000)
     assert {f"{test_prefix}{x}" for x in "abcz"} <= set(every)  # chunked, in error and never chunked
     assert every == sorted(every)
+
+
+def test_an_embeddings_experiment_misses_the_documents_without_its_vectors(
+    real_graph: GraphAdapter, test_prefix: str
+) -> None:
+    real_graph.write(
+        """
+        CREATE (x:EXP_EMBEDDINGS {id: $p + 'x'})-[:EXP_USA]->(e:EXPERIMENTO {id: $p + 'e'})
+        CREATE (e)-[:EXP_TIENE_DOCUMENTO]->(a:EXP_DOCUMENTO {id: $p + 'e:a', sha256: 'a', estado: 'fragmentado'})
+        CREATE (e)-[:EXP_TIENE_DOCUMENTO]->(b:EXP_DOCUMENTO {id: $p + 'e:b', sha256: 'b', estado: 'fragmentado'})
+        CREATE (e)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO {id: $p + 'e:c', sha256: 'c', estado: 'error'})
+        CREATE (a)-[:EXP_TIENE_SECCION]->(sa:EXP_SECCION {id: $p + 'sa'})
+        CREATE (sa)-[:EXP_TIENE_CHUNK]->(ca:EXP_CHUNK {id: $p + 'ca'})
+        CREATE (b)-[:EXP_TIENE_SECCION]->(sb:EXP_SECCION {id: $p + 'sb'})
+        CREATE (sb)-[:EXP_TIENE_CHUNK]->(:EXP_CHUNK {id: $p + 'cb'})
+        CREATE (ca)-[:EXP_TIENE_VECTOR]->(:EXP_EMBED {id: $p + 'v'})<-[:EXP_GENERA_VECTOR]-(x)
+        """,
+        {"p": test_prefix},
+    )
+    progress = ProgressRepository(real_graph)
+    experiment = f"{test_prefix}x"
+    assert progress.embeddings_experiment_exists(experiment)
+    counts = progress.experiment_embedding_counts(experiment)
+    assert counts == {"total": 2, "done": 1, "partial": 0, "errors": 0, "never": 1}
+    assert progress.experiment_embedding_ids(False, experiment, 0, 10) == ["b"]
+    assert progress.experiment_embedding_ids(None, experiment, 0, 10) == ["a", "b"]

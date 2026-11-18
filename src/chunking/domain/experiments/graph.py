@@ -24,6 +24,7 @@ from chunking.models import (
     ExperimentRequest,
     ExperimentResults,
     ExperimentSectionProperties,
+    ExperimentSelection,
     ExperimentStatus,
     GraphBatch,
     GraphLabel,
@@ -34,6 +35,8 @@ from chunking.models import (
     NodeWrite,
     RunStatus,
 )
+
+CREATED, ADDED = "created", "added"  # ExperimentSelection.kind
 
 
 def _json(value: object) -> str:
@@ -68,8 +71,13 @@ class ExperimentGraph:
         )
 
     @staticmethod
+    def selections_json(selections: list[ExperimentSelection]) -> str:
+        return _json([asdict(s) for s in selections])
+
+    @staticmethod
     def experiment(id: str, request: ExperimentRequest, files: int, at: str) -> GraphBatch:
         properties: ExperimentProperties = {
+            "selecciones": ExperimentGraph.selections_json([ExperimentSelection(at, CREATED, files)]),
             "nombre": request.name,
             "descripcion": request.description,
             "creado_en": at,
@@ -96,6 +104,20 @@ class ExperimentGraph:
             "progreso": _json(asdict(ExperimentProgress(files=files))),
             "terminado_en": None,
             "error": None,
+        }
+        return GraphBatch([GraphNode(ExperimentGraph.experiment_key(id), properties, NodeWrite.MERGE)], [])
+
+    @staticmethod
+    def added(id: str, request: ExperimentRequest, selections: list[ExperimentSelection], files: int) -> GraphBatch:
+        """Documents added to its frozen list (feature 062): the new list, one selection more, and back in line like a
+        resume (it ends again, over every document)."""
+        properties: ExperimentProperties = {
+            "estado": ExperimentStatus.QUEUED.value,
+            "progreso": _json(asdict(ExperimentProgress(files=files))),
+            "terminado_en": None,
+            "error": None,
+            "documentos": ExperimentGraph.documents_json(request),
+            "selecciones": ExperimentGraph.selections_json(selections),
         }
         return GraphBatch([GraphNode(ExperimentGraph.experiment_key(id), properties, NodeWrite.MERGE)], [])
 

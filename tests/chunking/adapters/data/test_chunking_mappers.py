@@ -1,7 +1,8 @@
 """What chunking writes in the graph is what its mappers read back (features 043 and 045), and what parsing left is read
 as a ParsedDocument."""
 
-from dataclasses import asdict
+import json
+from dataclasses import asdict, replace
 
 from chunking.adapters.data import mappers as to
 from chunking.adapters.http import Json
@@ -19,6 +20,7 @@ from chunking.models import (
     RequestedChunking,
     RunProgress,
     RunStatus,
+    TokenBudget,
     TokenStats,
     chunked_fingerprint,
 )
@@ -122,3 +124,35 @@ def test_an_experiment_reads_back_whether_it_took_every_parsed_document() -> Non
     assert to.record("e1", dict(every.nodes[0].properties)).all
     assert not to.took_all('{"sha256s": ["a"], "from_experiment": null}')  # stored before feature 059
     assert not to.took_all("not json")
+
+
+FITTED = Parameters.resolve(
+    RequestedChunking(fit=(TokenBudget(PARAMETERS.tokenizer, 64), TokenBudget("BAAI/bge-m3", 200))), "2.106.0"
+)
+
+
+def test_a_fit_goes_and_comes_back_in_the_experiment_and_the_json() -> None:
+    request = ExperimentRequest("fit", "", FITTED, [A])
+    raw = as_read(ExperimentGraph.experiment("e1", request, 1, "2026").nodes[0].properties)
+    assert to.record("e1", raw).parameters == FITTED
+    official = OfficialGraph.chunked(A, CHUNKS, FITTED, "p", "2026", None).nodes[0].properties
+    assert to.official_parameters(as_read(official)) == FITTED
+
+
+def test_the_chunks_of_a_fit_keep_each_tokenizers_count() -> None:
+    chunk = replace(CHUNKS[0], tokens_by_tokenizer={PARAMETERS.tokenizer: 2, "BAAI/bge-m3": 3})
+    fitted = OfficialGraph.chunked(A, [chunk], FITTED, "p", "2026", None).nodes[-1].properties
+    assert json.loads(str(fitted["tokens_por_tokenizador"])) == {PARAMETERS.tokenizer: 2, "BAAI/bge-m3": 3}
+    plain = OfficialGraph.chunked(A, CHUNKS, PARAMETERS, "p", "2026", None).nodes[-1].properties
+    assert "tokens_por_tokenizador" not in plain
+
+
+def test_the_selections_of_an_experiment_come_back() -> None:
+    request = ExperimentRequest("x", "", PARAMETERS, [A])
+    raw = as_read(ExperimentGraph.experiment("e1", request, 3, "2026").nodes[0].properties)
+    [selection] = to.record("e1", raw).selections
+    assert (selection.at, selection.kind, selection.documents) == ("2026", "created", 3)
+
+
+def test_a_stored_fit_that_isnt_one_reads_as_none() -> None:
+    assert to.fit('[{"tokenizer": 3}]') == () and to.fit("nope") == () and to.fit(None) == ()

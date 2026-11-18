@@ -1,8 +1,12 @@
 """Request and response bodies of the graph API (those that aren't already a data.models model)."""
 
 from dataclasses import dataclass, field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from common.api import Error
+from data.config import MAX_PER_PAGE
 from data.models import (
     BatchNode,
     Label,
@@ -169,3 +173,55 @@ class DocumentHit:
     activity_code: str | None  # codigo_actividad: 0100105, G6K0346...
     origin: str | None
     code: str | None  # the PIAA's code (the folder of the corpus)
+
+
+# Selections of documents (feature 062): which documents the pipeline hands to chunking and embeddings.
+
+
+class PageSpan(BaseModel):
+    """`{from, to}`: pages of `per_page`, both included, from 1."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    start: int = Field(alias="from", ge=1)
+    end: int = Field(alias="to", ge=1)
+
+
+class FileSelection(BaseModel):
+    """Exactly one mode: `all`, `sha256s`, `pages` (with `per_page`) or `sample` (with an optional `seed`: then the
+    sample repeats). The filters are those of the document's RAW and go with `all`, `pages` or `sample`; `month` only
+    with `year`, `week` only with `month`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    all: bool = False
+    sha256s: list[str] = Field(default_factory=list)
+    pages: PageSpan | None = None
+    per_page: int | None = Field(default=None, ge=1)
+    sample: int | None = Field(default=None, ge=1)
+    seed: int | None = None
+    types: list[str] = Field(default_factory=list)  # the RAW's `tipo`: pdf, docx, doc
+    year: int | None = None  # anio
+    month: int | None = Field(default=None, ge=1, le=12)  # the leading number of `mes` (11_Noviembre)
+    week: str | None = None  # semana, as stored (Semana_02)
+    code: str | None = None  # codigo
+
+
+class DocumentSelect(BaseModel):
+    """Body of POST /documents/select: the documents of a universe that follow `files`, a page of the answer at a
+    time (`page`, `per_page`: of the selected sha256s, not the `pages` of `files`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    universe: Literal["parsed", "chunked"]
+    files: FileSelection
+    exclude_experiment: str | None = None  # without those this chunking experiment already has (its EXP_DOCUMENTO)
+    page: int = Field(default=1, ge=1)
+    per_page: int = Field(default=MAX_PER_PAGE, ge=1, le=MAX_PER_PAGE)
+
+
+@dataclass(frozen=True)
+class SelectedDocuments:
+    total: int  # documents the selection takes, across all the pages
+    sha256s: list[str]  # those of the page asked for, ordered by sha256
+    pages: int  # of per_page

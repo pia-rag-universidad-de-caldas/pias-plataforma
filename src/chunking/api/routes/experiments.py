@@ -18,15 +18,18 @@ from chunking.api.dependencies import Config, DocumentChunker, Experiments, Queu
 from chunking.api.experiments import ExperimentRegistry, LiveExperiment, experiment_request
 from chunking.api.experiments.responses import DOWN, INVALID, NOT_FOUND
 from chunking.api.experiments.schemas import (
+    DocumentsAdded,
     ExperimentStarted,
     ExperimentSummary,
     ExperimentView,
+    NewDocuments,
     NewExperiment,
 )
 from chunking.api.experiments.worker import launch
 from chunking.api.routes.config import ConfigView, config_view
 from chunking.api.work_queue import LINE_FULL
 from chunking.domain import ExperimentGraph, ExperimentRunner, Parameters, Resolution
+from chunking.domain.experiments.graph import ADDED, CREATED
 from chunking.models import (
     RESUMABLE_EXPERIMENTS,
     ActiveConfig,
@@ -36,6 +39,7 @@ from chunking.models import (
     ExperimentProgress,
     ExperimentRecord,
     ExperimentRequest,
+    ExperimentSelection,
     ExperimentStatus,
     ExperimentStore,
 )
@@ -82,6 +86,11 @@ def _asked(record: ExperimentRecord, parameters: ChunkingParameters) -> Experime
         str(origin) if isinstance(origin, str) else None,
         record.all,
     )
+
+
+def _selections(record: ExperimentRecord) -> list[ExperimentSelection]:
+    """Those stored or, for an experiment of before feature 062, its creation with the documents it took."""
+    return record.selections or [ExperimentSelection(record.created, CREATED, record.progress.files)]
 
 
 def _summaries(records: Iterable[ExperimentRecord], experiments: ExperimentRegistry) -> list[ExperimentSummary]:
@@ -176,6 +185,7 @@ def read_experiment(store: Store, experiments: Experiments, id: str) -> Experime
         _loads(r.results_json),
         r.error,
         r.all,
+        _selections(r),
     )
 
 
@@ -301,3 +311,71 @@ def resume_experiment(
         all=request.all,
         total=files,
     )
+
+
+ALIVE = (ExperimentStatus.QUEUED, ExperimentStatus.RUNNING)
+
+
+@router.post(
+    "/{id}/documents",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=NOT_FOUND
+    | DOWN
+    | {
+        200: {"model": DocumentsAdded, "description": "simulate: what would enter, nothing stored"},
+        409: {
+            "model": Error,
+            "description": "it is queued or running, none of the documents is new and parsed, or the line is full",
+        },
+        503: {"model": Error, "description": "docling-core is not installed (uv sync --extra chunk), or data is down"},
+    },
+)
+def add_documents(
+    settings: Settings,
+    store: Store,
+    experiments: Experiments,
+    queue: Queue,
+    chunker: DocumentChunker,
+    id: str,
+    new: NewDocuments,
+    response: Response,
+) -> DocumentsAdded:
+    """Adds parsed documents to the experiment's frozen list (feature 062) and puts it in line: it chunks, with its
+    own configuration (never another one), what was added and what it left pending or in error; what it chunked
+    stays. Those it had are `already`; the new ones without a parse, `unparsed` (they don't enter). One of every
+    parsed JSON (`all`, feature 059) becomes one of a list: the documents it got to plus the new ones. Each addition
+    is one more of its `selections`. With `simulate`, only what would enter (200)."""
+    record = _record(store, id)
+    current = experiments.status(record)
+    if experiments.has(id) or current in ALIVE:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"the experiment is {current.value}: add documents once it ends")
+    parameters = record.parameters
+    if parameters is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the configuration of that experiment can't be read")
+    asked = _asked(record, parameters)
+    listed = ExperimentRunner.listed(store, asked, id)
+    addition = ExperimentRunner.addition(store, listed, new.sha256s)
+    if not addition.added:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"nothing new to add: {len(addition.already)} already in it, {len(addition.unparsed)} without a parse",
+        )
+    request = replace(asked, sha256s=[*listed, *addition.added], all=False)
+    answer = DocumentsAdded(id, "simulated", addition.added, addition.already, addition.unparsed, len(request.sha256s))
+    if new.simulate:
+        response.status_code = status.HTTP_200_OK
+        return answer
+    if queue.full:
+        raise HTTPException(status.HTTP_409_CONFLICT, LINE_FULL)
+    if not chunker.available():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MISSING)
+    resolution, kept = ExperimentRunner.pending(store, request, store.uses(id))
+    files = len(resolution.sha256s) + len(kept)
+    at = now()
+    selections = [*_selections(record), ExperimentSelection(at, ADDED, len(addition.added))]
+    store.save(ExperimentGraph.added(id, request, selections, files))
+    busy = queue.busy
+    experiments.add(LiveExperiment(id, record.name, (_how(parameters),), at, progress=ExperimentProgress(files=files)))
+    launch(queue, experiments, id, settings.session, chunker, request, resolution, kept)
+    LOG.info("experiment %s: %d documents added", id, len(addition.added))
+    return replace(answer, status="queued" if busy else "running")

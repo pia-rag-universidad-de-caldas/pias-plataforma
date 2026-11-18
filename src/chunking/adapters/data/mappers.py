@@ -21,6 +21,7 @@ from chunking.models import (
     ExperimentProperties,
     ExperimentRecord,
     ExperimentResults,
+    ExperimentSelection,
     ExperimentStatus,
     GraphBatch,
     JsonChunkingProperties,
@@ -31,6 +32,7 @@ from chunking.models import (
     RunProgress,
     RunProperties,
     RunStatus,
+    TokenBudget,
     TokenStats,
 )
 
@@ -64,6 +66,22 @@ def loads(value: Json) -> Json:
     except ValueError:
         return None
     return loaded
+
+
+def fit(value: Json) -> tuple[TokenBudget, ...]:
+    """`fit` (feature 062) as stored: a list of {tokenizer, max_tokens}, or JSON text of one; () if it isn't one."""
+    data = loads(value) if isinstance(value, str) else value
+    if not isinstance(data, list):
+        return ()
+    found: list[TokenBudget] = []
+    for item in data:
+        if not isinstance(item, Mapping):
+            return ()
+        name, budget = text(item.get("tokenizer")), integer(item.get("max_tokens"))
+        if name is None or budget is None:
+            return ()
+        found.append(TokenBudget(name, budget))
+    return tuple(found)
 
 
 def properties(node: Json) -> Mapping[str, Json] | None:
@@ -144,6 +162,7 @@ def official_parameters(raw: Mapping[str, Json]) -> ChunkingParameters | None:
         boolean(c["fusionar_vecinos"]),
         version,
         text(c["docling_core"]) or "",
+        fit(c["fit"]),
     )
 
 
@@ -162,6 +181,7 @@ def chunking_parameters(value: Json) -> ChunkingParameters | None:
         merge_peers=boolean(data.get("merge_peers")),
         chunking_version=version,
         docling_version=text(data.get("docling_version")) or "",
+        fit=fit(data.get("fit")),
     )
 
 
@@ -226,6 +246,20 @@ def took_all(value: Json) -> bool:
     return isinstance(data, Mapping) and data.get("all") is True
 
 
+def selections(value: Json) -> list[ExperimentSelection]:
+    """`selecciones` (feature 062) as stored; [] if there are none (an experiment of before) or can't be read."""
+    data = loads(value)
+    if not isinstance(data, list):
+        return []
+    return [
+        ExperimentSelection(
+            text(item.get("at")) or "", text(item.get("kind")) or "", integer(item.get("documents")) or 0
+        )
+        for item in data
+        if isinstance(item, Mapping)
+    ]
+
+
 def record(id: str, raw: Mapping[str, Json]) -> ExperimentRecord:
     p = stored(raw, ExperimentProperties)
     status = p["estado"]
@@ -245,6 +279,7 @@ def record(id: str, raw: Mapping[str, Json]) -> ExperimentRecord:
         started=text(p["iniciado_en"]),
         parameters=chunking_parameters(p["chunking"]),
         all=took_all(p["documentos"]),
+        selections=selections(p["selecciones"]),
     )
 
 
@@ -254,8 +289,13 @@ def config(raw: Mapping[str, Json]) -> ActiveConfig | None:
     chunker, origin = p["chunker"], p["origen"]
     if chunker not in {c.value for c in DoclingChunker} or origin not in {o.value for o in ConfigOrigin}:
         return None
+    stored_fit = fit(p["fit"])
     requested = RequestedChunking(
-        DoclingChunker(chunker), text(p["tokenizador"]), integer(p["max_tokens"]), boolean(p["fusionar_vecinos"])
+        DoclingChunker(chunker),
+        text(p["tokenizador"]),
+        integer(p["max_tokens"]),
+        boolean(p["fusionar_vecinos"]),
+        stored_fit or None,
     )
     return ActiveConfig(requested, ConfigOrigin(origin), text(p["experimento"]), text(p["modificado_en"]))
 

@@ -7,13 +7,14 @@ nor on docling-core.
 - sections.py, stats.py, progress.py: what they share.
 """
 
-from .experiments import ExperimentGraph, ExperimentRunner, Resolution
+from .experiments import Addition, ExperimentGraph, ExperimentRunner, Resolution
 from .parameters import InvalidParameters, Parameters
 from .production import OfficialGraph, RunGraph, RunRunner
 from .sections import sections
 from .stats import token_stats
 
 __all__ = [
+    "Addition",
     "ExperimentGraph",
     "ExperimentRunner",
     "InvalidParameters",

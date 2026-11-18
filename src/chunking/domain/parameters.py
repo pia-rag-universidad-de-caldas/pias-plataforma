@@ -9,6 +9,7 @@ from chunking.models import (
     DoclingChunker,
     NoConfiguration,
     RequestedChunking,
+    TokenBudget,
 )
 
 SIZED = DoclingChunker.HYBRID  # the only chunker that uses max_tokens and merge_peers
@@ -20,9 +21,43 @@ class InvalidParameters(ValueError):
 
 class Parameters:
     @staticmethod
+    def _fit(asked: RequestedChunking, chunker: DoclingChunker) -> tuple[TokenBudget, ...]:
+        """`fit` checked (feature 062): only hybrid, without tokenizer nor max_tokens, each tokenizer allowed, once,
+        with a budget in range."""
+        fit = asked.fit
+        if fit is None:
+            return ()
+        if chunker is not SIZED:
+            raise InvalidParameters(f"fit only goes with the {SIZED.value} chunker, not {chunker.value!r}")
+        if asked.tokenizer is not None or asked.max_tokens is not None:
+            raise InvalidParameters("fit replaces tokenizer and max_tokens: give fit or them, not both")
+        if not fit:
+            raise InvalidParameters("fit needs at least one tokenizer")
+        names = [b.tokenizer for b in fit]
+        repeated = sorted({n for n in names if names.count(n) > 1})
+        if repeated:
+            raise InvalidParameters(f"fit repeats {', '.join(repeated)}")
+        low, high = MAX_TOKENS_RANGE
+        for budget in fit:
+            if budget.tokenizer not in TOKENIZERS:
+                raise InvalidParameters(
+                    f"tokenizer {budget.tokenizer!r} of fit isn't allowed; allowed: {', '.join(TOKENIZERS)}"
+                )
+            if not low <= budget.max_tokens <= high:
+                raise InvalidParameters(f"max_tokens of {budget.tokenizer} in fit must be between {low} and {high}")
+        return tuple(fit)
+
+    @staticmethod
     def resolve(asked: RequestedChunking, docling_version: str) -> ChunkingParameters:
         """InvalidParameters if something asked can't be used."""
         chunker = asked.chunker or DoclingChunker(CHUNKING_DEFAULT.chunker)
+        fit = Parameters._fit(asked, chunker)
+        if fit:
+            merge = CHUNKING_DEFAULT.merge_peers if asked.merge_peers is None else asked.merge_peers
+            first = fit[0]
+            return ChunkingParameters(
+                chunker, first.tokenizer, first.max_tokens, merge, CHUNKING_VERSION, docling_version, fit
+            )
         if chunker is not SIZED:
             foreign = [n for n in ("max_tokens", "merge_peers") if getattr(asked, n) is not None]
             if foreign:
@@ -42,6 +77,8 @@ class Parameters:
     @staticmethod
     def requested(parameters: ChunkingParameters) -> RequestedChunking:
         """The configurable part of resolved parameters, as a request (what `apply` copies)."""
+        if parameters.fit:
+            return RequestedChunking(parameters.chunker, merge_peers=parameters.merge_peers, fit=parameters.fit)
         return RequestedChunking(
             parameters.chunker, parameters.tokenizer, parameters.max_tokens, parameters.merge_peers
         )

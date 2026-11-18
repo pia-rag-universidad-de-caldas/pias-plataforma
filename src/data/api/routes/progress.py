@@ -82,6 +82,26 @@ def chunking_progress(
     return _page(counts, listed, pagination, found)
 
 
+@router.get(
+    "/experiment-embeddings",
+    responses={404: error("there is no embeddings experiment with that id"), 503: error(NEO4J_DOWN)},
+)
+def experiment_embeddings_progress(
+    progress: Progress,
+    pagination: Paginated,
+    experiment: Annotated[str, Query(description="the id of an embeddings experiment (EXP_EMBEDDINGS)")],
+    listed: _Listed = "missing",
+) -> ProgressPage:
+    """Feature 062: over the chunked documents of the chunking experiment it embeds (EXP_USA), how many have every
+    chunk with a vector of that embeddings experiment, and the sha256s still to embed (added afterwards, chunked
+    again or left halfway), ordered by sha256."""
+    if not progress.embeddings_experiment_exists(experiment):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"there is no embeddings experiment with id {experiment!r}")
+    counts = progress.experiment_embedding_counts(experiment)
+    found = progress.experiment_embedding_ids(_DONE[listed], experiment, pagination.skip, pagination.per_page)
+    return _page(counts, listed, pagination, found)
+
+
 @router.get("/embeddings", responses={422: error("not a vector property"), 503: error(NEO4J_DOWN)})
 def embeddings_progress(
     progress: Progress,

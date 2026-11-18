@@ -17,11 +17,16 @@ from .concepts import (
     Chunk,
     ChunkingParameters,
     ConfigOrigin,
+    ConfigValue,
     DoclingChunker,
+    FitValue,
     ParsedDocument,
     RequestedChunking,
     Section,
+    TokenBudget,
     chunked_fingerprint,
+    fit_json,
+    fitted_count,
 )
 from .ports import (
     Chunker,
@@ -38,7 +43,7 @@ from .ports import (
     ServiceProbe,
     SinkError,
 )
-from .queries import DocumentUse, ExperimentDependents, ExperimentRecord
+from .queries import DocumentUse, ExperimentDependents, ExperimentRecord, ExperimentSelection
 from .requests import ExperimentRequest, RunRequest
 from .results import (
     RESUMABLE,
@@ -87,6 +92,7 @@ __all__ = [
     "ConfigOrigin",
     "ConfigProperties",
     "ConfigStore",
+    "ConfigValue",
     "DoclingChunker",
     "DocumentError",
     "DocumentFailure",
@@ -102,8 +108,10 @@ __all__ = [
     "ExperimentRequest",
     "ExperimentResults",
     "ExperimentSectionProperties",
+    "ExperimentSelection",
     "ExperimentStatus",
     "ExperimentStore",
+    "FitValue",
     "GraphBatch",
     "GraphLabel",
     "GraphLink",
@@ -132,6 +140,9 @@ __all__ = [
     "SectionProperties",
     "ServiceProbe",
     "SinkError",
+    "TokenBudget",
     "TokenStats",
     "chunked_fingerprint",
+    "fit_json",
+    "fitted_count",
 ]

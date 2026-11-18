@@ -214,6 +214,17 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "Los documentos cuyo curso (nombre o código, leído del encabezado del PIAA al embeber) se parece a las "
         "palabras del texto. Es lo que usa consultas para buscar solo en el curso que nombra una pregunta.",
     ),
+    ("data", "POST", "/documents/select"): Text(
+        "elegir documentos",
+        "Los JSON parseados (universe parsed) o chunkeados (chunked) que cumplen files: exactamente uno de all, "
+        "sha256s, pages (con per_page) o sample (con seed se repite); filtros del RAW (tipo, año, mes, semana, código) "
+        "con all, pages o sample. exclude_experiment quita los que ese experimento de chunking ya tiene.",
+    ),
+    ("data", "GET", "/progress/experiment-embeddings"): Text(
+        "avance de un experimento de embeddings",
+        "De los documentos chunkeados de su experimento de chunking: cuáles ya tienen los vectores de ese experimento "
+        "de embeddings y cuáles faltan (lo agregado después o lo que quedó a medias).",
+    ),
     ("data", "POST", "/batch"): Text(
         "escribir lote",
         "Varios nodos y relaciones en una transacción; replace_from borra antes lo que cuelga de ese nodo.",
@@ -262,6 +273,15 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("embeddings", "DELETE", "/runs/{id}"): Text("sacar de la fila", "Saca una corrida en cola; la que corre sigue."),
     ("embeddings", "POST", "/runs/{id}/cancel"): Text(
         "cancelar", "La que corre termina el documento actual y para; sus vectores quedan. Una nueva salta lo hecho."
+    ),
+    ("embeddings", "POST", "/runs/{id}/resume"): Text(
+        "retomar corrida",
+        "Vuelve a la fila con la misma lista y el mismo modelo; lo que ya tiene sus vectores al día se salta.",
+    ),
+    ("embeddings", "POST", "/experiments/{id}/resume"): Text(
+        "continuar experimento",
+        "Embebe lo chunkeado de su experimento de chunking que aún no tiene vector de este experimento (lo agregado "
+        "después o lo que quedó a medias); con sha256s, solo esos.",
     ),
     ("embeddings", "POST", "/experiments"): Text(
         "lanzar experimento",
@@ -373,6 +393,12 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "retomar experimento",
         "Uno parcial, fallido o interrumpido: chunkea con su configuración solo los documentos que no alcanzó (uno "
         "de todo el corpus vuelve a tomar los parseados y salta lo hecho).",
+    ),
+    ("chunking", "POST", "/experiments/{id}/documents"): Text(
+        "agregar documentos",
+        "Suma documentos parseados a la lista del experimento y lo pone en la fila: chunkea lo nuevo y lo que quedó "
+        "pendiente o con error, con la configuración del propio experimento. Los que ya tenía y los sin parseo no "
+        "entran. Con simulate solo dice qué entraría.",
     ),
     ("chunking", "GET", "/config"): Text("ver configuración", "La activa, de dónde salió y lo que es fijo."),
     ("chunking", "PUT", "/config"): Text("reemplazar configuración", "Lo no enviado toma el valor por defecto."),

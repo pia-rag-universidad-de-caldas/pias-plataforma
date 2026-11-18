@@ -16,6 +16,8 @@ CHUNKERS = ("hybrid", "hierarchical", "page")
 TOKENIZERS = (
     "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",  # multilingual (the corpus is in Spanish)
     "sentence-transformers/all-MiniLM-L6-v2",  # HybridChunker's own default (English)
+    "intfloat/multilingual-e5-base",  # feature 062: chunks cut to another vocabulary (alone or in `fit`)
+    "BAAI/bge-m3",
 )
 MAX_TOKENS_RANGE = (16, 8192)  # what a request may ask for
 

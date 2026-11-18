@@ -13,7 +13,7 @@ from chunking.api.experiments.responses import DOWN, INVALID
 from chunking.api.schemas import ChunkingBody
 from chunking.config import CHUNKING_DEFAULT, CHUNKING_FIXED, CHUNKING_VERSION
 from chunking.domain import InvalidParameters, Parameters
-from chunking.models import ActiveConfig, ConfigOrigin, NoConfiguration, RequestedChunking
+from chunking.models import ActiveConfig, ConfigOrigin, ConfigValue, NoConfiguration, RequestedChunking
 from common.clock import now
 
 router = APIRouter(prefix="/config", tags=["config"])
@@ -30,7 +30,7 @@ class DocumentCounts:
 
 @dataclass(frozen=True)
 class ConfigView:
-    chunking: dict[str, str | int | bool] | None  # resolved; None if it can't be used (see `problem`)
+    chunking: dict[str, ConfigValue] | None  # resolved; None if it can't be used (see `problem`)
     fingerprint: (
         str | None
     )  # of the resolved configuration: GET /data/progress/chunking?fingerprint= says what is missing
@@ -49,7 +49,7 @@ def config_view(config: ActiveConfig, docling_version: str, documents: DocumentC
         parameters, used = Parameters.active(
             config if config.origin is not ConfigOrigin.DEFAULT else None, docling_version
         )
-        chunking: dict[str, str | int | bool] | None = parameters.configurable()
+        chunking: dict[str, ConfigValue] | None = parameters.configurable()
         fingerprint: str | None = parameters.fingerprint
         problem = None if used == config else "the stored configuration can't be used: the default applies"
     except NoConfiguration as error:
@@ -118,15 +118,25 @@ def replace_config(config: Config, chunker: DocumentChunker, body: ChunkingBody)
 @router.patch("", responses=DOWN | INVALID)
 def change_config(config: Config, chunker: DocumentChunker, body: ChunkingBody) -> ConfigView:
     """Changes only what comes; the rest stays as the active configuration has it. Changing the chunker away from
-    hybrid drops max_tokens and merge_peers."""
+    hybrid drops max_tokens, merge_peers and fit. `fit` (feature 062) replaces tokenizer and max_tokens, and either of
+    them replaces fit."""
     current = (config.stored() or Parameters.default()).requested
     chunker_asked = body.chunker or current.chunker
     sized = (chunker_asked or CHUNKING_DEFAULT.chunker) == "hybrid"
+    if body.fit is not None:
+        tokenizer, max_tokens, fit = body.tokenizer, body.max_tokens, body.budgets()
+    elif body.tokenizer is not None or body.max_tokens is not None or not current.fit:
+        tokenizer = body.tokenizer or (None if current.fit else current.tokenizer)
+        sized_tokens = body.max_tokens if body.max_tokens is not None else current.max_tokens
+        max_tokens, fit = (sized_tokens if sized else body.max_tokens), None
+    else:  # it keeps the fit it had (only while it stays hybrid)
+        tokenizer, max_tokens, fit = None, None, current.fit if sized else None
     requested = RequestedChunking(
         chunker_asked,
-        body.tokenizer or current.tokenizer,
-        (body.max_tokens if body.max_tokens is not None else current.max_tokens) if sized else body.max_tokens,
+        tokenizer,
+        max_tokens,
         (body.merge_peers if body.merge_peers is not None else current.merge_peers) if sized else body.merge_peers,
+        fit,
     )
     return _set(config, requested, chunker.version() or "")
 

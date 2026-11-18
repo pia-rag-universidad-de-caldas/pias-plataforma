@@ -10,6 +10,7 @@ data's JSON becomes chunking models in data/mappers.py.
     DELETE {data}/nodes/{EXPERIMENTO|CONFIG_OFICIAL}/{id}
 """
 
+import json
 from collections.abc import Mapping
 
 import httpx
@@ -28,6 +29,7 @@ from chunking.models import (
     GraphRelation,
     NodeKey,
     ParsedDocument,
+    fit_json,
 )
 
 from . import mappers as to
@@ -139,6 +141,7 @@ class GraphConfigStore:
             "tokenizador": asked.tokenizer,
             "max_tokens": asked.max_tokens,
             "fusionar_vecinos": asked.merge_peers,
+            "fit": json.dumps(fit_json(asked.fit)) if asked.fit else None,
             "origen": config.origin.value,
             "experimento": config.experiment,
             "modificado_en": config.modified or "",

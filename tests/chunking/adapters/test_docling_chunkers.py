@@ -8,8 +8,9 @@ from typing import Any
 import pytest
 
 from chunking.adapters.docling_chunkers import DoclingChunkers, encode
+from chunking.config import TOKENIZERS
 from chunking.domain import Parameters
-from chunking.models import ChunkerUnavailable, ChunkingError, DoclingChunker, RequestedChunking
+from chunking.models import ChunkerUnavailable, ChunkingError, DoclingChunker, RequestedChunking, TokenBudget
 
 pytestmark = pytest.mark.docling
 type Docling = Any  # docling-core is untyped here: it may not be installed
@@ -84,6 +85,38 @@ def test_hybrid_keeps_every_chunk_within_max_tokens(words: Docling, stored: str)
     found = chunk(DoclingChunkers(words), stored, RequestedChunking(DoclingChunker.HYBRID, max_tokens=20))
     assert len(found) > 1 and all(c.tokens <= 20 for c in found)
     assert all(c.contextualized_text.startswith("Objetivos") for c in found)  # the headings in front
+
+
+def test_with_fit_every_chunk_fits_each_tokenizer_within_its_budget(words: Docling, stored: str) -> None:
+    """Feature 062: one tokenizer counts words, the other counts one token per 3 characters (a denser vocabulary);
+    the composite cuts so that each one stays within its own budget, and each count is kept."""
+    base = pytest.importorskip("docling_core.transforms.chunker.tokenizer.base").BaseTokenizer
+
+    def dense(text: str) -> int:
+        return -(-len(text) // 3)
+
+    characters = type(
+        "Characters",
+        (base,),
+        {
+            "__annotations__": {"max_tokens": int},
+            "count_tokens": lambda self, text: dense(text),
+            "get_max_tokens": lambda self: self.max_tokens,
+            "get_tokenizer": lambda self: dense,
+        },
+    )
+    mini, e5 = TOKENIZERS[0], "intfloat/multilingual-e5-base"
+
+    def factory(name: str, max_tokens: int) -> Docling:
+        return characters(max_tokens=max_tokens) if name == e5 else words(name, max_tokens)
+
+    fit = (TokenBudget(mini, 20), TokenBudget(e5, 40))
+    found = chunk(DoclingChunkers(factory), stored, RequestedChunking(fit=fit))
+    assert len(found) > 1
+    for c in found:
+        assert c.tokens_by_tokenizer == {mini: _words(c.contextualized_text), e5: dense(c.contextualized_text)}
+        assert c.tokens_by_tokenizer[mini] <= 20 and c.tokens_by_tokenizer[e5] <= 40
+        assert c.tokens == c.tokens_by_tokenizer[mini]  # `tokens` is the first one's
 
 
 def test_hierarchical_gives_one_chunk_per_element_with_its_pages(words: Docling, stored: str) -> None:

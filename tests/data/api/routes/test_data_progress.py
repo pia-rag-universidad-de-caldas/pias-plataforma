@@ -45,3 +45,12 @@ def test_the_embeddings_progress_of_a_model(data_client: DataClient) -> None:
 @pytest.mark.parametrize("query", ["", "?property=huella`) DETACH DELETE j //"])
 def test_the_embeddings_progress_needs_a_vector_property(data_client: DataClient, query: str) -> None:
     assert data_client().get(f"/progress/embeddings{query}").status_code == 422
+
+
+def test_the_progress_of_an_embeddings_experiment(data_client: DataClient) -> None:
+    answer = data_client([{"id": "x"}], [COUNTS], [{"id": "c"}]).get("/progress/experiment-embeddings?experiment=x")
+    assert answer.status_code == 200 and answer.json()["sha256s"] == ["c"]
+
+
+def test_the_progress_of_an_embeddings_experiment_that_isnt_there_is_404(data_client: DataClient) -> None:
+    assert data_client([]).get("/progress/experiment-embeddings?experiment=x").status_code == 404

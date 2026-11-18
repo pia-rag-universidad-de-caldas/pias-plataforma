@@ -31,3 +31,44 @@ def test_out_of_range_is_422(data_client: DataClient, body: dict[str, object]) -
 
 def test_only_words_reach_lucene() -> None:
     assert lucene_words('¿qué evalúa "Cálculo" AND title:x*?') == "qué evalúa Cálculo AND title x"
+
+
+SELECTED: list[GraphRow] = [{"id": f"{n:02d}"} for n in range(5)]
+
+
+def test_a_selection_answers_a_page_of_its_documents(data_client: DataClient) -> None:
+    body = {"universe": "parsed", "files": {"all": True}, "per_page": 2, "page": 2}
+    answer = data_client(SELECTED).post("/documents/select", json=body)
+    assert answer.status_code == 200 and answer.json() == {"total": 5, "sha256s": ["02", "03"], "pages": 3}
+
+
+def test_pages_of_files_go_over_the_filtered_universe(data_client: DataClient) -> None:
+    files = {"pages": {"from": 2, "to": 2}, "per_page": 2, "types": ["pdf"]}
+    answer = data_client(SELECTED).post("/documents/select", json={"universe": "chunked", "files": files})
+    assert answer.json() == {"total": 2, "sha256s": ["02", "03"], "pages": 1}
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"all": True, "sample": 3},
+        {"pages": {"from": 1, "to": 1}},
+        {"sha256s": ["a"], "year": 2024},
+        {"all": True, "week": "Semana_01"},
+        {"all": True, "extra": 1},
+    ],
+)
+def test_a_selection_that_breaks_a_rule_is_422(data_client: DataClient, files: dict[str, object]) -> None:
+    answer = data_client(SELECTED).post("/documents/select", json={"universe": "parsed", "files": files})
+    assert answer.status_code == 422
+
+
+def test_excluding_an_experiment_that_isnt_there_is_404(data_client: DataClient) -> None:
+    body = {"universe": "parsed", "files": {"all": True}, "exclude_experiment": "nope"}
+    assert data_client([]).post("/documents/select", json=body).status_code == 404
+
+
+def test_excluding_an_experiment_selects_after_checking_it(data_client: DataClient) -> None:
+    body = {"universe": "parsed", "files": {"all": True}, "exclude_experiment": "exp"}
+    answer = data_client([{"id": "exp"}], SELECTED[:1]).post("/documents/select", json=body)
+    assert answer.json() == {"total": 1, "sha256s": ["00"], "pages": 1}

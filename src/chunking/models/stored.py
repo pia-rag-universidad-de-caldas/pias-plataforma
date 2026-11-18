@@ -6,7 +6,7 @@ they read.
 Property names and values are stored in Neo4j: they stay in Spanish.
 """
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 # What parsing writes on a JSON node (feature 042) and chunking reads: never written here.
 
@@ -28,6 +28,7 @@ class ChunkingParametersProperties(TypedDict):
     fusionar_vecinos: bool | None
     version_chunking: int
     docling_core: str
+    fit: str | None  # feature 062: [{tokenizer, max_tokens}] as JSON; None without fit
 
 
 class JsonChunkingProperties(ChunkingParametersProperties):
@@ -69,6 +70,7 @@ class ChunkProperties(TypedDict):
     encabezados: list[str]
     paginas: list[int]
     tokens: int
+    tokens_por_tokenizador: NotRequired[str]  # feature 062, with fit: {tokenizer: tokens} as JSON
 
 
 # Experiments (features 043 and 055 part b): (:EXPERIMENTO)-[:EXP_TIENE_DOCUMENTO]->(:EXP_DOCUMENTO)-[:EXP_DE]->(:JSON),
@@ -87,6 +89,7 @@ class ExperimentProperties(TypedDict, total=False):
     progreso: str  # ExperimentProgress as JSON
     documentos: str  # the sha256s asked for (or from_experiment, or all: feature 059), as JSON
     chunking: str  # ChunkingParameters as JSON
+    selecciones: str  # feature 062: [{at, documents, kind}] as JSON, one per creation and POST .../documents
     terminado_en: str | None  # None while it runs again (resume)
     resultados: str  # ExperimentResults as JSON
     error: str | None
@@ -119,6 +122,7 @@ class ConfigProperties(TypedDict):
     tokenizador: str | None
     max_tokens: int | None
     fusionar_vecinos: bool | None
+    fit: str | None  # feature 062: [{tokenizer, max_tokens}] as JSON; None without fit
     origen: str  # ConfigOrigin
     experimento: str | None
     modificado_en: str

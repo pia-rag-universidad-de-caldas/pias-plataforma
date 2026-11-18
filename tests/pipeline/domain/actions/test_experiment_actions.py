@@ -5,6 +5,7 @@ import pytest
 from pipeline_fakes import ExperimentsModules
 
 from pipeline.domain import CATALOG
+from pipeline.domain.actions.experiments import seeded
 from pipeline.models import (
     CHUNKING_EXPERIMENT,
     EMBEDDED,
@@ -194,3 +195,12 @@ def test_embed_models_alone_gives_the_embedded(fakes: ExperimentsModules) -> Non
     fakes.embeddings.failing = {"e5"}
     with pytest.raises(ActionError, match="e5: the run r2 ended failed"):
         run_action(fakes, "embeddings.embed_models", {FILE_BATCH: ["p0"]}, {"models": ["e5"]})
+
+
+def test_a_sample_without_a_seed_gets_one_drawn_once() -> None:
+    assert seeded({"sample": 300}, draw=lambda: 7) == {"sample": 300, "seed": 7}
+
+
+@pytest.mark.parametrize("files", [{"sample": 300, "seed": 3}, {"all": True}, {"pages": {"from": 1, "to": 2}}])
+def test_a_seeded_sample_or_another_mode_is_left_as_asked(files: JsonObject) -> None:
+    assert seeded(files, draw=lambda: 7) == files

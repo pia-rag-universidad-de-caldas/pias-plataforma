@@ -96,7 +96,7 @@ def _chunking(prefix: str) -> list[Rule]:
 def _pipeline_run() -> list[Rule]:
     files = OneOf(
         _modes("files.", PIPELINE_MODES),
-        required_when=When(_TEMPLATE, ("laboratorio", "experimentos")),
+        required_when=When(_TEMPLATE, ("laboratorio",)),  # experimentos without files takes every parsed document
         required_with="files",
     )
     chunkear = OneOf(
@@ -113,7 +113,17 @@ def _pipeline_run() -> list[Rule]:
         Requires("params.embeber", _TEMPLATE, ("experimentos",)),
         chunkear,
         Requires(f"{_CHUNKEAR}.experiment", f"{_CHUNKEAR}.experiment.name", lock=False),
-        *_chunking(f"{_CHUNKEAR}.experiment.chunking."),
+        *_experiment_chunking(f"{_CHUNKEAR}.experiment.chunking."),
+    ]
+
+
+def _experiment_chunking(prefix: str) -> list[Rule]:
+    """The chunking of a new experiment in the experimentos template: max_tokens and merge_peers only with hybrid; no
+    tokenizer when there are models to embed with, because the pipeline builds the fit from their budgets (062). The
+    pipeline never takes a fit from the request."""
+    return [
+        NotWith(_modes(prefix, ("max_tokens", "merge_peers")), (prefix + "chunker",), _CHUNKERS_WITHOUT_SIZE),
+        NotWith((prefix + "tokenizer",), ("params.embeber.models",)),
     ]
 
 
@@ -140,8 +150,8 @@ RULES: dict[Key, list[Rule]] = {
 
 # What the other parts of feature 062 add to the API (chunking's `fit`; data's selection route): a rule may name them
 # before the route has them, and the test that checks the names against the OpenAPI skips them until then.
-PENDING_FIELDS = frozenset({"fit", "chunking.fit"})
-PENDING_ROUTES = frozenset({("data", "POST", "/documents/select")})
+PENDING_FIELDS: frozenset[str] = frozenset()  # fields a rule may name before their route publishes them (none today)
+PENDING_ROUTES: frozenset[tuple[str, str, str]] = frozenset()  # routes not there yet (none: 062 is merged)
 
 
 def rules(operation: Operation) -> list[Rule]:

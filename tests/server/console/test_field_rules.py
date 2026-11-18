@@ -121,16 +121,16 @@ def test_a_field_set_without_what_it_needs_stops_sending(find: Find) -> None:
     assert Form(run, values).problem() == "`files.pages` no puede ir solo: necesita `files.per_page`"
 
 
-def test_the_experiments_template_needs_a_mode_and_a_way_to_chunk(find: Find) -> None:
+def test_the_experiments_template_needs_a_way_to_chunk(find: Find) -> None:
     run = find("pipeline", "POST", "/runs")
     assert Form(run, {"template": "experimentos", "files.all": "true"}).problem() == (
         "falta uno de: experiment, extend, official"
     )
-    assert (
-        Form(run, {"template": "experimentos", "params.chunkear.extend": "e1"})
-        .problem()
-        .startswith("falta uno de: all, sha256s")
-    )
+
+
+def test_the_experiments_template_without_files_takes_every_parsed_document(find: Find) -> None:
+    run = find("pipeline", "POST", "/runs")
+    assert Form(run, {"template": "experimentos", "params.chunkear.extend": "e1"}).problem() == ""
 
 
 def test_production_needs_a_mode_only_when_it_has_files(find: Find) -> None:

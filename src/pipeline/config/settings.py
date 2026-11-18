@@ -10,6 +10,7 @@ SCOPES = ("new", "all")  # what a production run chunks and embeds: the freshly 
 
 SELECT_PER_PAGE = PER_PAGE  # files per page when a selection doesn't say `per_page`
 MAX_SELECT_PER_PAGE = MAX_PER_PAGE  # the largest page of /ingesta/data and /data/nodes
+SEED_LIMIT = 2**31  # the seed drawn for a sample asked without one (062): data draws an unseeded sample on every page
 GRAPH_PAGE_SIZE = MAX_PER_PAGE  # nodes per page when the store reads every run or template
 
 # Where an actor's notice may go (feature 040): this machine, plus the hosts of the variable (comma separated).

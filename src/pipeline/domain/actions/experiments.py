@@ -2,7 +2,10 @@
 experiment (new, or one that exists), waiting until data says it ended, and embedding its chunks with one or more
 models (or the official chunks, next to the active model). Each module gets explicit lists; the pipeline chooses."""
 
-from pipeline.config import CHUNKING_GOES_ON, CHUNKING_RESUMABLE, MAX_SELECT_PER_PAGE, PARSED_UNIVERSE
+import secrets
+from collections.abc import Callable
+
+from pipeline.config import CHUNKING_GOES_ON, CHUNKING_RESUMABLE, MAX_SELECT_PER_PAGE, PARSED_UNIVERSE, SEED_LIMIT
 from pipeline.domain.batches import unique
 from pipeline.domain.codec import selection_from_json, selection_to_json
 from pipeline.domain.experiments import ALIVE, EXCLUDE, EXPERIMENT, MODELS, OFFICIAL, UNIVERSE, mode, models
@@ -49,9 +52,18 @@ def _selection(context: ActionContext) -> Selection:
     return Selection(sha256s=tuple(str(s) for s in batch))
 
 
+def seeded(files: JsonObject, draw: Callable[[], int] = lambda: secrets.randbelow(SEED_LIMIT)) -> JsonObject:
+    """A sample without a seed gets one, drawn once: data draws such a sample again on every page, so reading it page by
+    page would repeat and miss documents. The seed stays in the selection, so a resume takes the same sample."""
+    if files.get("sample") is None or files.get("seed") is not None:
+        return files
+    return {**files, "seed": draw()}
+
+
 def selected(context: ActionContext) -> tuple[list[str], JsonObject]:
-    """The sha256s data gives for the stage's selection, every page of them, and the selection as it was asked."""
-    files = selection_to_json(_selection(context))
+    """The sha256s data gives for the stage's selection, every page of them, and the selection as it was asked (with
+    the seed it was drawn with, if it is a sample)."""
+    files = seeded(selection_to_json(_selection(context)))
     universe = str(context.config.get(UNIVERSE) or PARSED_UNIVERSE)
     exclude = context.config.get(EXCLUDE)
     excluded = exclude if isinstance(exclude, str) else None

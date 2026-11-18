@@ -1,12 +1,13 @@
 """Autocomplete (feature 035): each field reads its values from what exists, over HTTP; recent ids first. Against a
 fake server (httpx.MockTransport) that answers what each module would."""
 
+import json
 from collections.abc import Callable
 
 import httpx
 
 from server.console.bodies import JsonValue
-from server.console.catalog import Operation
+from server.console.catalog import Field, Module, Operation
 from server.console.client import ApiClient
 from server.console.suggestions import Suggester
 
@@ -174,3 +175,104 @@ def test_an_embeddings_run_offers_what_its_model_has_not_embedded(operations: Ca
     _, [active] = missing_ones(find, "embeddings", {})
     _, [other] = missing_ones(find, "embeddings", {"model": "e5"})
     assert "property=embedding_minilm_384" in active and "property=embedding_e5_768" in other
+
+
+# feature 062: only what is missing, read from data
+
+
+def scripted(answers: dict[str, JsonValue], asked: list[str]) -> ApiClient:
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(f"{request.method} {request.url.path}")
+        found = answers.get(request.url.path)
+        return httpx.Response(200, json=found) if found is not None else httpx.Response(404, json={})
+
+    return ApiClient(httpx.Client(transport=httpx.MockTransport(answer), base_url="http://test"))
+
+
+def offered(client: ApiClient, operation: Operation, field: str, current: dict[str, str]) -> tuple[list[str], str]:
+    item = next(f for f in operation.fields if f.name == field)
+    found = Suggester(client, {}).values(operation, item, current)
+    return [s.value for s in found.items], found.source
+
+
+def by_hand(module: str, path: str) -> Operation:
+    """A route another part of feature 062 adds: its fields as its spec says."""
+    fields = (Field("id", "path", "text", required=True), Field("sha256s", "body", "text", repeated=True))
+    return Operation(Module(module, f"/{module}"), "POST", path, "", "", fields, {})
+
+
+SELECTED: dict[str, JsonValue] = {"/data/documents/select": {"total": 7, "sha256s": ["n1", "n2"], "pages": 1}}
+EXPERIMENT_DOCUMENTS: dict[str, JsonValue] = {
+    "/data/nodes/EXPERIMENTO/e1/relationships": [
+        {"type": "EXP_TIENE_DOCUMENTO", "source": {"label": "EXPERIMENTO", "id": "e1"},
+         "target": {"label": "EXP_DOCUMENTO", "id": "e1:d1"}},
+        {"type": "EXP_TIENE_DOCUMENTO", "source": {"label": "EXPERIMENTO", "id": "e1"},
+         "target": {"label": "EXP_DOCUMENTO", "id": "e1:d2"}},
+    ],
+}  # fmt: skip
+DOCUMENTS = ("/experiments/{id}/documents", "/experiments/{id}/resume")
+
+
+def test_adding_to_an_experiment_offers_the_parsed_ones_it_doesnt_have() -> None:
+    asked: list[str] = []
+    operation = by_hand("chunking", DOCUMENTS[0])
+    found, source = offered(scripted(SELECTED, asked), operation, "sha256s", {"id": "e1"})
+    assert found == ["n1", "n2"] and asked == ["POST /data/documents/select"]
+    assert source.startswith("POST /data/documents/select (universe parsed sin los de e1): faltan 7")
+
+
+def test_without_the_selection_route_the_experiment_documents_are_read_from_data() -> None:
+    parsed: dict[str, JsonValue] = {
+        "/data/nodes/JSON": {"nodes": [{"id": "d1", "properties": {}}, {"id": "d3", "properties": {}}]},
+        **EXPERIMENT_DOCUMENTS,
+    }
+    found, source = offered(scripted(parsed, []), by_hand("chunking", DOCUMENTS[0]), "sha256s", {"id": "e1"})
+    assert found == ["d3"] and "faltan 1" in source
+
+
+def test_resuming_an_embeddings_experiment_offers_its_documents_without_a_vector() -> None:
+    detail = json.dumps({"chunking_experiment": "e1", "embedded": ["d1"]})
+    answers: dict[str, JsonValue] = {
+        "/data/nodes/EXP_EMBEDDINGS/x1": {"id": "x1", "properties": {"detalle": detail}},
+        **EXPERIMENT_DOCUMENTS,
+    }
+    found, source = offered(scripted(answers, []), by_hand("embeddings", DOCUMENTS[1]), "sha256s", {"id": "x1"})
+    assert found == ["d2"] and "faltan 1 de 2" in source
+
+
+def test_a_pipeline_that_extends_an_experiment_offers_what_it_lacks(find: Find) -> None:
+    asked: list[str] = []
+    values = {"template": "experimentos", "params.chunkear.extend": "e1"}
+    found, _ = offered(scripted(SELECTED, asked), find("pipeline", "POST", "/runs"), "files.sha256s", values)
+    assert found == ["n1", "n2"] and asked == ["POST /data/documents/select"]
+
+
+def test_a_pipeline_over_the_official_chunks_offers_what_the_first_model_lacks(find: Find) -> None:
+    answers: dict[str, JsonValue] = {
+        "/embeddings/models": [{"name": "e5", "vector_property": "embedding_e5_768"}],
+        "/data/progress/embeddings": {"missing": 3, "sha256s": ["m1"]},
+    }
+    values = {"template": "experimentos", "params.chunkear.official": "true", "params.embeber.models": "e5, bge"}
+    found, source = offered(scripted(answers, []), find("pipeline", "POST", "/runs"), "files.sha256s", values)
+    assert found == ["m1"] and "3 sin vectores de e5" in source
+
+
+def test_a_new_experiment_in_a_pipeline_offers_the_parsed_documents(find: Find) -> None:
+    found, source = offered(scripted(SELECTED, []), find("pipeline", "POST", "/runs"), "files.sha256s",
+                            {"template": "experimentos"})  # fmt: skip
+    assert found == ["n1", "n2"] and "faltan 7" in source
+
+
+def test_a_production_pipeline_offers_ingesta_chunkable_files(find: Find) -> None:
+    found, _ = offered(fake(), find("pipeline", "POST", "/runs"), "files.sha256s", {})
+    assert found == ["abc"]
+
+
+def test_the_models_of_a_pipeline_say_their_dimension_and_budget(find: Find) -> None:
+    answers: dict[str, JsonValue] = {
+        "/embeddings/models": [{"name": "bge", "dimensions": 1024, "max_tokens": 8192, "default_passage_budget": 510}]
+    }
+    run = find("pipeline", "POST", "/runs")
+    item = next(f for f in run.fields if f.name == "params.embeber.models")
+    [model] = Suggester(scripted(answers, []), {}).values(run, item, {}).items
+    assert model.detail == "1024 dim · hasta 8192 tokens · chunk de hasta 510"

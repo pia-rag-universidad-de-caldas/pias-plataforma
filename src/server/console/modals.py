@@ -1,6 +1,6 @@
 """What opens over another screen, or shows a text: a list of options, an editor, a guide, a confirmation."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 
 from . import toolkit
@@ -62,13 +62,18 @@ class Modals(Boards):
         chosen: Sequence[str],
         single: bool,
         search: bool = True,
+        blocked: Callable[[Sequence[str]], Mapping[str, str]] | None = None,
     ) -> list[str] | None:
         """A modal of cards to choose from: the values chosen, or None to leave them as they were.
 
         With `search`, typing filters and «Usar lo escrito» takes the text itself. Without it, each card has its key.
         With `single`, choosing a card answers; otherwise Space, its key or a click mark it and Enter accepts what is
-        marked (the highlighted one if nothing is)."""
+        marked (the highlighted one if nothing is). `blocked` says, for what is marked, which options can't be chosen
+        and why (feature 062: a field incompatible with another one): their cards stay visible, locked, with it."""
         marked = list(chosen)
+
+        def locked() -> Mapping[str, str]:
+            return blocked(marked) if blocked is not None else {}
 
         def matching(text: str) -> list[tuple[str, str]]:
             needle = text.strip().lower()
@@ -97,7 +102,8 @@ class Modals(Boards):
                     if options
                     else "No hay valores para sugerir: escribe uno y «Usar lo escrito»."
                 )
-                return [Card(v, d, marked=v in marked) for v, d in shown]
+                reasons = locked()
+                return [Card(v, d, marked=v in marked, blocked=reasons.get(v, "")) for v, d in shown]
 
             def typed_text() -> str:
                 return str(typed.value) if search else ""
@@ -119,7 +125,9 @@ class Modals(Boards):
                 value = highlighted(index)
                 if single:
                     answer.give([value] if value is not None else list(marked))
-                answer.give(list(marked) if marked or value is None else [value])
+                reasons = locked()
+                kept = [value for value in marked if value not in reasons]
+                answer.give(kept if kept or value is None or value in reasons else [value])
 
             typed: Widget = None
 

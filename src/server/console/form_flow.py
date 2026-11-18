@@ -1,12 +1,13 @@
 """A route's form: its fields, what is added or removed, suggestions, the editors of free objects, until it is sent."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from urllib.parse import quote
 
 from . import texts
 from .answers import Answers
-from .bodies import JsonObject, JsonValue
+from .bodies import JsonObject, JsonValue, switched_body
 from .catalog import Field, Operation
+from .field_rules import Form
 from .forms import (
     GUIDES,
     compact,
@@ -45,11 +46,13 @@ class FormFlow(Answers):
             return recent[0]
         return item.default
 
-    def _form_field(self, operation: Operation, item: Field, value: str) -> FormField:
+    def _form_field(self, operation: Operation, item: Field, value: str, flagged: bool = False) -> FormField:
+        """The field as the form shows it; `flagged`: it breaks a rule with another one (feature 062), marked ⚠."""
+        mark = " ⚠" if flagged else ""
         if is_object(item):
-            return FormField(item.name, f"{item.name}{' *' if item.required else ''} ✎", value, "object")
+            return FormField(item.name, f"{item.name}{' *' if item.required else ''} ✎{mark}", value, "object")
         suggest = self._suggester.supports(operation, item)
-        label = f"{item.name}{' *' if item.required else ''}{' ▾' if suggest else ''}"
+        label = f"{item.name}{' *' if item.required else ''}{' ▾' if suggest else ''}{mark}"
         if item.kind == "boolean" and not item.repeated:
             return FormField(item.name, label, value or "false", "check")
         if item.kind == "choice" and not item.repeated:
@@ -81,19 +84,34 @@ class FormFlow(Answers):
             self._direct(operation, title)
             return
         focus, problem = "", ""
+        template = values.get("template", "")
         while True:
             shown = visible(operation, values, added)
+            rules = Form(operation, values, added)
+            flagged = rules.flagged()
+            if not problem and flagged:
+                problem = rules.problem()  # a value in conflict (typed, or from the JSON with F5): said at once
+            required, optional = (
+                [self._form_field(operation, f, values.get(f.name, ""), f.name in flagged) for f in fields]
+                for fields in (shown.required, shown.optional)
+            )
             event = self._screens.form(
                 title,
                 self._intro(operation),
-                [self._form_field(operation, f, values.get(f.name, "")) for f in shown.required],
-                [self._form_field(operation, f, values.get(f.name, "")) for f in shown.optional],
+                required,
+                optional,
                 FormActions(len(shown.optional) + len(shown.hidden), body is not None, key in GUIDES),
                 focus,
                 problem,
             )
             values.update(event.values)
             focus, problem = event.field, ""
+            switched = switched_body(key, template, values.get("template", ""), values.get("name", ""))
+            template = values.get("template", "")
+            if switched is not None:  # another pipeline template: its own fields and example (feature 062)
+                body = switched
+                values.update({f.name: "" for f in operation.fields if f.location == "body"})
+                values.update(body_values(operation, body))
             if event.kind == "back":
                 return
             if event.kind == "pick":
@@ -103,7 +121,7 @@ class FormFlow(Answers):
                 self._screens.guide(f"{title}: guía", plain(GUIDES[key]))
                 continue
             if event.kind == "add":
-                focus = self._add_optional(shown.hidden, added)
+                focus = self._add_optional(operation, shown.hidden, added, values)
                 continue
             if event.kind == "remove":
                 self._remove_optional(shown.optional, added, values)
@@ -122,6 +140,10 @@ class FormFlow(Answers):
                 continue
             problem = blocked(operation, self._health())  # it may have stopped while typing
             if problem:
+                continue
+            problem = Form(operation, values, added).problem()  # a group without its required one, a rule broken
+            if problem:
+                problem = f"No se envía: {problem}"
                 continue
             try:
                 request = prepare(operation, values, body)
@@ -154,9 +176,16 @@ class FormFlow(Answers):
                 if self._answer(operation, title, {}) == "back":
                     return
 
-    def _add_optional(self, hidden: list[Field], added: set[str]) -> str:
-        """Marks optional fields to show; the first one added gets the focus."""
+    def _add_optional(
+        self, operation: Operation, hidden: list[Field], added: set[str], values: Mapping[str, str]
+    ) -> str:
+        """Marks optional fields to show; the first one added gets the focus. One that would break a rule with what the
+        form has (or with what is marked) can't be marked: its card says why (feature 062)."""
         options = [(f.name, " · ".join(part for part in (_kind(f), f.description) if part)) for f in hidden]
+
+        def locks(marked: Sequence[str]) -> Mapping[str, str]:
+            return Form(operation, values, added | set(marked)).locks(hidden)
+
         with self._at("agregar opcionales"):
             chosen = self._screens.options(
                 "agregar opcionales",
@@ -166,6 +195,7 @@ class FormFlow(Answers):
                 [],
                 single=False,
                 search=False,
+                blocked=locks,
             )
         added.update(chosen or [])
         return chosen[0] if chosen else ""

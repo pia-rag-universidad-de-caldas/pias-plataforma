@@ -105,6 +105,22 @@ LABORATORIO (template: laboratorio): un lote elegido, parseado, y el ciclo de la
 "llm": {"model": "qwen2.5:0.5b"}}}
   part_size no va con el laboratorio.
 
+EXPERIMENTOS (template: experimentos, feature 062): documentos parseados → chunking → esperar → embeddings.
+  files       obligatorio, sobre los JSON parseados: un modo (all, sha256s, pages + per_page, sample con seed
+              opcional) y filtros (types, year, month con year, week con month; no con sha256s).
+  params.chunkear, uno de:
+    experiment.name (+ chunking.*)  un experimento de chunking nuevo con esa configuración;
+    extend        agregar a un experimento que existe lo que no tiene (con su configuración);
+    official      sin chunking: embeber los FRAGMENTOS oficiales.
+  params.embeber.models  uno o varios modelos (dimensión y límite en la lista ▾): uno por modelo, o se continúa el
+              que ya tiene ese experimento. sha256s ▾ ofrece solo lo que falta.
+  Elegir otra plantilla en template carga su ejemplo (se conserva el nombre).
+
+CAMPOS QUE NO VAN JUNTOS
+Un opcional incompatible con otro ya puesto, o que solo funciona junto con otro, aparece bloqueado al agregar
+opcionales, con el motivo; quitar el que lo bloquea lo desbloquea. F2 no envía si falta uno de un grupo
+obligatorio o queda una regla rota (⚠ marca los campos en conflicto).
+
 QUÉ PUEDE FALLAR
 422: files o part_size con una plantilla que no los usa, params de etapas que no existen, un par chunking + \
 embeddings que no cuadra. 404: la plantilla no existe. 503: un módulo no responde.

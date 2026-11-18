@@ -19,6 +19,15 @@ def test_which_operations_start_a_run_and_where_it_is_read() -> None:
     assert watch_path(operation("ingesta", "GET", "/runs"), "x", {}) is None
 
 
+def test_adding_to_an_experiment_and_resuming_embeddings_are_followed() -> None:
+    added = operation("chunking", "POST", "/experiments/{id}/documents")
+    assert watch_path(added, None, {"id": "e1"}) == "/chunking/experiments/e1"
+    resumed = operation("embeddings", "POST", "/experiments/{id}/resume")
+    assert watch_path(resumed, None, {"id": "x1"}) == "/embeddings/experiments/x1"
+    run = operation("embeddings", "POST", "/runs/{id}/resume")
+    assert watch_path(run, None, {"id": "r1"}) == "/embeddings/runs/r1"
+
+
 def test_an_ingestion_with_its_bar_and_last_error() -> None:
     now = snapshot(
         {

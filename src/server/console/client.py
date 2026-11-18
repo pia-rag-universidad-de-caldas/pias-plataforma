@@ -9,6 +9,7 @@ import httpx
 
 from .bodies import JsonValue, dump
 from .catalog import Module, Operation, operations
+from .expansions import expand
 from .requests import PreparedRequest
 
 HEALTH_TIMEOUT = 2.0
@@ -90,7 +91,7 @@ class ApiClient:
             raise ServerError(f"no se pudo leer {module.prefix}/openapi.json: {error}") from error
         if not isinstance(spec, dict):
             raise ServerError(f"{module.prefix}/openapi.json no es un documento OpenAPI")
-        return operations(spec, module)
+        return tuple(expand(operation) for operation in operations(spec, module))
 
     def get_json(self, path: str, params: Mapping[str, str] | Sequence[tuple[str, str]]) -> JsonValue:
         """A GET's JSON for the console's own use (suggestions, home, progress); None if anything fails."""
@@ -103,6 +104,18 @@ class ApiClient:
         except (httpx.HTTPError, json.JSONDecodeError):
             return None
         return body
+
+    def post_json(self, path: str, body: JsonValue) -> JsonValue:
+        """A POST that only reads (POST /data/documents/select, feature 062) for the console's own use; None if
+        anything fails."""
+        try:
+            response = self._client.post(path, json=body, timeout=HEALTH_TIMEOUT * 5)
+            if response.status_code >= 400:
+                return None
+            found: JsonValue = response.json()
+        except (httpx.HTTPError, json.JSONDecodeError):
+            return None
+        return found
 
     def send(self, request: PreparedRequest) -> Reply:
         """The answer, whatever its status; ServerError only if the server didn't answer."""

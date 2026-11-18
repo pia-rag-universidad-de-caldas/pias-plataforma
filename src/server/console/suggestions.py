@@ -11,6 +11,7 @@ Each rule says for which module and field (and, when the name is ambiguous, for 
 values; everything is read over HTTP from the same server.
 """
 
+import json
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agost
 FILTERS = {"type": "type", "types": "type", "year": "year", "month": "month", "week": "week", "code": "code"}
 COLUMNS = {"type": "tipo", "year": "anio", "month": "mes_num", "week": "semana", "code": "codigo"}  # by query param
 PAGE = MAX_PER_PAGE
+SELECT_PAGE = min(MAX_SUGGESTIONS, MAX_PER_PAGE)
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,17 @@ type Reader = Callable[["Suggester", Operation, Mapping[str, str]], list[Suggest
 
 def _objects(value: JsonValue) -> list[JsonObject]:
     return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
+def _json_object(value: JsonValue) -> JsonObject:
+    """A property kept as JSON text (a run's `detalle`) as an object; {} if it isn't one."""
+    if isinstance(value, dict):
+        return value
+    try:
+        parsed: JsonValue = json.loads(value) if isinstance(value, str) else None
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def _detail(row: JsonObject, *names: str) -> str:
@@ -222,6 +235,9 @@ class Suggester:
         return [Suggestion(text_of(row.get("id")), _detail(row, "status", "requested")) for row in rows]
 
     def parsed(self, _: Operation, __: Mapping[str, str]) -> list[Suggestion]:
+        return self.parsed_documents()
+
+    def parsed_documents(self) -> list[Suggestion]:
         """The JSON of data: what parsing left (feature 042), the only documents chunking can take."""
         self._source = f"GET /data/nodes/JSON?omit=documento (primeros {PARSED_SUGGESTIONS})"
         body = self._get("/data/nodes/JSON", [("omit", "documento"), ("per_page", str(PARSED_SUGGESTIONS))])
@@ -246,15 +262,28 @@ class Suggester:
     # embeddings (feature 046)
 
     def models(self, _: Operation, __: Mapping[str, str]) -> list[Suggestion]:
+        """The embedding models with their dimension and limit (and, feature 062, the tokens a chunk can have)."""
         self._source = "GET /embeddings/models"
         rows = _objects(self._get("/embeddings/models"))
-        return [
-            Suggestion(
-                text_of(row.get("name")),
-                f"{text_of(row.get('dimensions'))} dim · hasta {text_of(row.get('max_tokens'))}",
+        found = []
+        for row in rows:
+            budget = row.get("default_passage_budget")
+            parts = (
+                f"{text_of(row.get('dimensions'))} dim",
+                f"hasta {text_of(row.get('max_tokens'))} tokens",
+                f"chunk de hasta {budget}" if isinstance(budget, int) else "",
+                "por defecto" if row.get("default") is True else "",
             )
-            for row in rows
-        ]
+            found.append(Suggestion(text_of(row.get("name")), " · ".join(part for part in parts if part)))
+        return found
+
+    def _vector_property(self, model: str) -> str:
+        """The property of a model's vectors (GET /embeddings/models); the active one's if no model is given."""
+        if model:
+            rows = _objects(self._get("/embeddings/models"))
+            return next((text_of(r.get("vector_property")) for r in rows if text_of(r.get("name")) == model), "")
+        config = self._get("/embeddings/config")
+        return text_of(config.get("vector_property")) if isinstance(config, dict) else ""
 
     def chunked(self, operation: Operation, values: Mapping[str, str]) -> list[Suggestion]:
         """The JSON chunking left chunked: the only ones a run of embeddings embeds."""
@@ -265,13 +294,7 @@ class Suggester:
     def unembedded(self, _: Operation, values: Mapping[str, str]) -> list[Suggestion]:
         """The chunked JSON without the vectors of the run's model (the one of the form, or the active one) over their
         current chunks (feature 057): what a run would embed."""
-        model = values.get("model", "")
-        if model:
-            rows = _objects(self._get("/embeddings/models"))
-            property = next((text_of(r.get("vector_property")) for r in rows if text_of(r.get("name")) == model), "")
-        else:
-            config = self._get("/embeddings/config")
-            property = text_of(config.get("vector_property")) if isinstance(config, dict) else ""
+        property = self._vector_property(values.get("model", ""))
         if not property:
             self._source = "GET /embeddings/config (sin la propiedad del modelo: ¿un servidor anterior a la 057?)"
             return []
@@ -293,6 +316,108 @@ class Suggester:
         self._source = "GET /embeddings/experiments"
         rows = _objects(self._get("/embeddings/experiments"))
         return [Suggestion(text_of(row.get("id")), _detail(row, "name", "status", "requested")) for row in rows]
+
+    # what is missing to an experiment (feature 062), read from data
+
+    def _selected(self, exclude: str, what: str) -> list[Suggestion] | None:
+        """The parsed documents (POST /data/documents/select, universe parsed), without those of the chunking
+        experiment `exclude`; None if data doesn't have the route (a server before feature 062)."""
+        body: JsonObject = {"universe": "parsed", "files": {"all": True}, "page": 1, "per_page": SELECT_PAGE}
+        if exclude:
+            body["exclude_experiment"] = exclude
+        found = self._client.post_json("/data/documents/select", body)
+        if not isinstance(found, dict):
+            return None
+        sha256s = found.get("sha256s")
+        without = f" sin los de {exclude}" if exclude else ""
+        self._source = (
+            f"POST /data/documents/select (universe parsed{without}): faltan {text_of(found.get('total'))} "
+            f"({what}; primeros {SELECT_PAGE})"
+        )
+        return [Suggestion(text_of(sha256), what) for sha256 in sha256s] if isinstance(sha256s, list) else []
+
+    def experiment_documents(self, experiment: str) -> list[str]:
+        """The sha256s a chunking experiment has, read from data: its EXP_DOCUMENTO (`<experiment>:<sha256>`) or,
+        before feature 059, its EXP_USA to a JSON."""
+        rows = _objects(self._get(f"/data/nodes/EXPERIMENTO/{experiment}/relationships"))
+        found: dict[str, None] = {}
+        for row in rows:
+            target = row.get("target")
+            if not isinstance(target, dict) or text_of(target.get("id")) == experiment:
+                continue
+            label, key = text_of(target.get("label")), text_of(target.get("id"))
+            if label == "EXP_DOCUMENTO":
+                found[key.rpartition(":")[2]] = None
+            elif label == "JSON":
+                found[key] = None
+        return list(found)
+
+    def not_in_experiment(self, experiment: str, what: str) -> list[Suggestion]:
+        """The parsed documents a chunking experiment doesn't have yet."""
+        if not experiment:
+            self._source = "elige primero el experimento de chunking"
+            return []
+        selected = self._selected(experiment, what)
+        if selected is not None:
+            return selected
+        have = set(self.experiment_documents(experiment))
+        found = [s for s in self.parsed_documents() if s.value not in have]
+        self._source = (
+            f"GET /data/nodes/JSON?omit=documento (primeros {PARSED_SUGGESTIONS}) sin los {len(have)} de {experiment} "
+            f"(GET /data/nodes/EXPERIMENTO/{experiment}/relationships): faltan {len(found)} ({what})"
+        )
+        return found
+
+    def missing_to_experiment(self, _: Operation, values: Mapping[str, str]) -> list[Suggestion]:
+        """POST /chunking/experiments/{id}/documents: the parsed documents the experiment doesn't have."""
+        return self.not_in_experiment(values.get("id", ""), "parseados que no tiene")
+
+    def missing_vectors(self, _: Operation, values: Mapping[str, str]) -> list[Suggestion]:
+        """POST /embeddings/experiments/{id}/resume: the documents of its chunking experiment without a vector of this
+        one. Read from data: the EXP_EMBEDDINGS node (its `detalle`: the chunking experiment and what it embedded)
+        and the documents of that chunking experiment."""
+        id = values.get("id", "")
+        if not id:
+            self._source = "elige primero el experimento de embeddings"
+            return []
+        node = self._get(f"/data/nodes/EXP_EMBEDDINGS/{id}")
+        properties = node.get("properties") if isinstance(node, dict) else None
+        detail = _json_object(properties.get("detalle") if isinstance(properties, dict) else None)
+        chunking = text_of(detail.get("chunking_experiment"))
+        if not chunking:
+            self._source = f"GET /data/nodes/EXP_EMBEDDINGS/{id} (no dice su experimento de chunking)"
+            return []
+        embedded = detail.get("embedded")
+        done = {text_of(s) for s in embedded} if isinstance(embedded, list) else set()
+        documents = self.experiment_documents(chunking)
+        found = [Suggestion(s, f"de {chunking}, sin vector") for s in documents if s not in done]
+        self._source = (
+            f"GET /data/nodes/EXP_EMBEDDINGS/{id} y GET /data/nodes/EXPERIMENTO/{chunking}/relationships: "
+            f"faltan {len(found)} de {len(documents)} (sin vector de este experimento)"
+        )
+        return found
+
+    def pipeline_sha256s(self, operation: Operation, values: Mapping[str, str]) -> list[Suggestion]:
+        """files.sha256s of POST /pipeline/runs, only what is missing (feature 062). With experimentos: the parsed
+        documents (without those of the experiment it extends) or, with official, those missing the vectors of the
+        first model chosen; with produccion and laboratorio, ingesta's chunkable files (what they select from)."""
+        if (values.get("template", "") or "produccion") != "experimentos":
+            return self.sha256s(operation, values)
+        extend = values.get("params.chunkear.extend", "").strip()
+        if extend:
+            return self.not_in_experiment(extend, "parseados que no tiene")
+        if values.get("params.chunkear.official", "") == "true":
+            models = [part.strip() for part in values.get("params.embeber.models", "").split(",") if part.strip()]
+            model = models[0] if models else ""
+            property = self._vector_property(model)
+            if not property:
+                self._source = (
+                    "GET /embeddings/models (sin la propiedad del modelo: elige uno en params.embeber.models)"
+                )
+                return []
+            return self._missing("embeddings", [("property", property)], f"sin vectores de {model or 'el activo'}")
+        selected = self._selected("", "parseados")
+        return selected if selected is not None else self.parsed_documents()
 
     # llm (feature 047)
 
@@ -423,6 +548,14 @@ def _data_reader(path: str, item: Field) -> Reader | None:
         return Suggester.source_ids
     if (name == "target_id") or (prefix == "target" and name == "id"):
         return Suggester.target_ids
+    if path == "/documents/select":  # feature 062
+        readers: dict[str, Reader] = {
+            "exclude_experiment": Suggester.experiments,
+            "sha256s": Suggester.parsed,
+            "types": Suggester.types,
+            "year": Suggester.years,
+        }
+        return readers.get(name)
     return None
 
 
@@ -434,10 +567,16 @@ def _chunking_reader(path: str, item: Field) -> Reader | None:
         "id": Suggester.experiments,
         "ids": Suggester.experiments,
         "from_experiment": Suggester.experiments,
-        "sha256s": Suggester.unchunked if path == "/runs" else Suggester.parsed,
+        "sha256s": _CHUNKING_SHA256S.get(path, Suggester.parsed),
         "tokenizer": Suggester.tokenizers,
     }
     return readers.get(name)
+
+
+_CHUNKING_SHA256S: dict[str, Reader] = {
+    "/runs": Suggester.unchunked,
+    "/experiments/{id}/documents": Suggester.missing_to_experiment,  # feature 062
+}
 
 
 def _pipeline_reader(path: str, item: Field) -> Reader | None:
@@ -452,6 +591,12 @@ def _pipeline_reader(path: str, item: Field) -> Reader | None:
         "after": Suggester.stages,
         "template": Suggester.templates,
         "types": Suggester.types,
+        "year": Suggester.years,
+        "sha256s": Suggester.pipeline_sha256s,  # feature 062: only what is missing
+        "from_run": Suggester.pipeline_runs,
+        "extend": Suggester.finished_experiments,
+        "models": Suggester.models,
+        "tokenizer": Suggester.tokenizers,
     }
     return readers.get(name)
 
@@ -472,10 +617,16 @@ def _embeddings_reader(path: str, item: Field) -> Reader | None:
     readers: dict[str, Reader] = {
         "model": Suggester.models,
         "name": Suggester.models,  # DELETE /models/{name}/vectors (feature 055)
-        "sha256s": Suggester.unembedded if path == "/runs" else Suggester.chunked,
+        "sha256s": _EMBEDDINGS_SHA256S.get(path, Suggester.chunked),
         "chunking_experiment": Suggester.finished_experiments,
     }
     return readers.get(name)
+
+
+_EMBEDDINGS_SHA256S: dict[str, Reader] = {
+    "/runs": Suggester.unembedded,
+    "/experiments/{id}/resume": Suggester.missing_vectors,  # feature 062
+}
 
 
 def _llm_reader(path: str, item: Field) -> Reader | None:

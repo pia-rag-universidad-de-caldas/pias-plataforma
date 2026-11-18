@@ -15,12 +15,15 @@ WATCHED: dict[tuple[str, str, str], str] = {
     ("parsing", "POST", "/runs/{id}/cancel"): "/parsing/runs/{id}",  # until it ends its current document (056)
     ("chunking", "POST", "/experiments"): "/chunking/experiments/{id}",
     ("chunking", "POST", "/experiments/{id}/resume"): "/chunking/experiments/{id}",
+    ("chunking", "POST", "/experiments/{id}/documents"): "/chunking/experiments/{id}",  # adds and chunks (062)
     ("chunking", "POST", "/runs"): "/chunking/runs/{id}",
     ("chunking", "POST", "/runs/{id}/resume"): "/chunking/runs/{id}",
     ("chunking", "POST", "/runs/{id}/cancel"): "/chunking/runs/{id}",
     ("embeddings", "POST", "/runs"): "/embeddings/runs/{id}",
     ("embeddings", "POST", "/runs/{id}/cancel"): "/embeddings/runs/{id}",
     ("embeddings", "POST", "/experiments"): "/embeddings/experiments/{id}",
+    ("embeddings", "POST", "/experiments/{id}/resume"): "/embeddings/experiments/{id}",  # feature 062
+    ("embeddings", "POST", "/runs/{id}/resume"): "/embeddings/runs/{id}",  # feature 062
     ("llm", "POST", "/models/pull"): "/llm/models/pulls/{id}",
     ("pipeline", "POST", "/runs"): "/pipeline/runs/{id}",
     ("pipeline", "POST", "/runs/{id}/stages/{stage}/decision"): "/pipeline/runs/{id}",
@@ -53,6 +56,8 @@ LABELS = {
     "documents": "documentos",
     "embedded": "embebidos",
     "unchanged": "sin cambios",
+    "added": "agregados",
+    "already": "ya estaban",
 }
 _EMBEDDINGS_DONE = ("embedded", "unchanged", "skipped", "missing", "errors")  # what an embeddings run went over
 

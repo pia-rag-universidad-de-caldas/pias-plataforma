@@ -16,6 +16,7 @@ from .resources import PROCESSES, PROGRESS, SCHEMA, TEMPLATES, Action, Resource,
 from .schema_graph import Edge, draw
 from .screen_types import Card
 from .theme import CYAN, GREEN, MAGENTA, RED, WHITE, YELLOW, json_markup, paint, plain
+from .web_front import SCREENS, WEB, WebScreen, web_screen, web_url
 
 PROCESS_CARD_WIDTH = 54  # a process says more than a menu's card
 _FAMILY_COLOURS = (("EXP_", MAGENTA), ("PIPE", YELLOW))
@@ -76,6 +77,13 @@ class Navigation(FormFlow):
             health = self._health()
             items = []
             for r in resources:
+                screen = web_screen(module.name, r.segment)
+                if screen is not None:
+                    where = web_url(self._settings.url, screen.hash)
+                    items.append(
+                        Card(r.name, r.description, f"Consola: abre el {screen.name} del front web ({where}).")
+                    )
+                    continue
                 routes = sorted({f"{module.prefix}{a.operation.path}" for a in r.actions}, key=len)
                 reason = all_blocked([a.operation for a in r.actions], health)
                 items.append(Card(r.name, r.description, f"API: {', '.join(routes)}", blocked=reason))
@@ -91,8 +99,11 @@ class Navigation(FormFlow):
             chosen = picked
             if picked < len(resources):
                 resource = resources[picked]
+                screen = web_screen(module.name, resource.segment)
                 with self._at(resource.name):
-                    if resource.segment == PROCESSES:
+                    if screen is not None:
+                        self._open_web(screen, resource.name)
+                    elif resource.segment == PROCESSES:
                         self._processes(resource.name, f"{module.prefix}/processes/ws")
                     elif resource.segment == SCHEMA:
                         self._schema(module)
@@ -175,6 +186,32 @@ class Navigation(FormFlow):
             BROWSER,
             f"{verb} el navegador en:\n\n{paint(url, CYAN)}\n\nUsuario: {self._settings.neo4j_user}\n\n"
             "Consola: el puerto HTTP es el que Docker publica junto al bolt (docker ps), o 7474.",
+        )
+
+    def _web(self) -> None:
+        """The web front's screens: each card opens the browser on it."""
+        cards = [
+            Card(s.name, s.description, f"Consola: abre el navegador en {web_url(self._settings.url, s.hash)}")
+            for s in SCREENS
+        ]
+        intro = f"El front web del servidor: {web_url(self._settings.url)} (no es un módulo: la consola solo lo abre)."
+        chosen = 0
+        while True:
+            picked = self._screens.menu(WEB, intro, cards, chosen)
+            if picked is None:
+                return
+            chosen = picked
+            with self._at(SCREENS[picked].name):
+                self._open_web(SCREENS[picked], SCREENS[picked].name)
+
+    def _open_web(self, screen: WebScreen, title: str) -> None:
+        url = web_url(self._settings.url, screen.hash)
+        verb = "Se abrió" if open_url(url) else "No se pudo abrir"
+        self._screens.show(
+            title,
+            f"{verb} el navegador en el {screen.name} del front web:\n\n{paint(url, CYAN)}\n\n"
+            "Consola: la web la sirve este mismo servidor; vive lo que viva la consola.",
+            modal=True,
         )
 
     def _resource(self, module: Module, resource: Resource) -> None:

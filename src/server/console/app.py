@@ -32,6 +32,7 @@ from .screens import Screens
 from .server_process import ServerProcess
 from .settings import COMPOSE_DIR, SERVER_LOG, ConsoleSettings
 from .theme import plain
+from .web_front import WEB, web_url
 
 SERVER_TIMEOUT = 90.0  # seconds for the server to answer /health
 STATUS_REFRESH = 2.0  # seconds between two looks at the services on the «estado» screen
@@ -118,6 +119,13 @@ class Console(Navigation):
                 for module in MODULES
             ),
         ]
+        items.append(
+            Card(
+                WEB,
+                "Chat, comparador de LLMs y experimentos en el navegador",
+                f"Consola: abre el front web del servidor ({web_url(self._settings.url)}). No es un módulo.",
+            )
+        )
         items.append(Card("estado", "Qué servicios están activos", "Una tarjeta por servicio. API: GET /health."))
         items.append(
             Card(
@@ -179,6 +187,9 @@ class Console(Navigation):
             elif picked <= len(MODULES):
                 with self._at(MODULES[picked - 1].name):
                     self._module(MODULES[picked - 1])
+            elif picked == len(MODULES) + 1:
+                with self._at(WEB):
+                    self._web()
             else:
                 with self._at("estado"):
                     self._status()

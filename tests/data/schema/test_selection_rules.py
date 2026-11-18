@@ -11,7 +11,7 @@ from data.schema.selection_rules import Selection, selection_problem
         Selection(all=True),
         Selection(sha256s=("a",)),
         Selection(pages=(1, 2), per_page=10, types=("pdf",)),
-        Selection(sample=5, seed=7, year=2024, month=3, week="Semana_01", code="000944"),
+        Selection(sample=5, seed=7, year=2024, month=3, week="Semana_01"),
     ],
 )
 def test_a_selection_that_follows_the_rules_has_no_problem(selection: Selection) -> None:

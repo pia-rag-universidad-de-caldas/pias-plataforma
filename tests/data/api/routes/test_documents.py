@@ -56,6 +56,7 @@ def test_pages_of_files_go_over_the_filtered_universe(data_client: DataClient) -
         {"sha256s": ["a"], "year": 2024},
         {"all": True, "week": "Semana_01"},
         {"all": True, "extra": 1},
+        {"all": True, "code": "000944"},
     ],
 )
 def test_a_selection_that_breaks_a_rule_is_422(data_client: DataClient, files: dict[str, object]) -> None:
@@ -72,3 +73,21 @@ def test_excluding_an_experiment_selects_after_checking_it(data_client: DataClie
     body = {"universe": "parsed", "files": {"all": True}, "exclude_experiment": "exp"}
     answer = data_client([{"id": "exp"}], SELECTED[:1]).post("/documents/select", json=body)
     assert answer.json() == {"total": 1, "sha256s": ["00"], "pages": 1}
+
+
+def test_periods_answer_years_months_and_weeks(data_client: DataClient) -> None:
+    rows: list[GraphRow] = [{"year": 2024, "month": "03_Marzo", "week": "Semana_01", "documents": 2}]
+    answer = data_client(rows).get("/documents/periods", params={"universe": "chunked"})
+    assert answer.json() == [
+        {
+            "year": 2024,
+            "documents": 2,
+            "months": [
+                {"month": 3, "name": "03_Marzo", "documents": 2, "weeks": [{"week": "Semana_01", "documents": 2}]}
+            ],
+        }
+    ]
+
+
+def test_periods_without_an_experiment_that_isnt_there_is_404(data_client: DataClient) -> None:
+    assert data_client([]).get("/documents/periods", params={"exclude_experiment": "nope"}).status_code == 404

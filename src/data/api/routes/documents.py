@@ -20,7 +20,7 @@ from data.api.schemas import (
 )
 from data.models import GraphRow
 from data.repository.document_repository import DocumentRepository
-from data.repository.document_selection import DocumentSelection
+from data.repository.document_selection import DocumentSelection, Universe, YearCount
 from data.schema.selection_rules import Selection, selection_problem
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -77,7 +77,6 @@ def _selection(files: FileSelection) -> Selection:
         year=files.year,
         month=files.month,
         week=files.week,
-        code=files.code,
     )
 
 
@@ -94,8 +93,8 @@ def _selection(files: FileSelection) -> Selection:
 def select(graph: Graph, body: DocumentSelect) -> SelectedDocuments:
     """The documents of `universe` (`parsed`: JSON parseado or parcial; `chunked`: JSON fragmentado) that follow
     `files`, ordered by sha256: `all`; `sha256s` (only those of the universe); `pages` of `per_page` or a `sample` (with
-    `seed` it repeats: ordered by the hash of seed + sha256), both after the filters (`types`, `year`, `month`, `week`,
-    `code`: those of the document's RAW). `exclude_experiment`: without the documents that chunking experiment
+    `seed` it repeats: ordered by the hash of seed + sha256), both after the filters (`types`, `year`, `month`, `week`:
+    those of the document's RAW). `exclude_experiment`: without the documents that chunking experiment
     already has. The answer comes a page at a time (`page`, `per_page`); a sample without seed is drawn again on
     each request: ask for it in one page."""
     selection = _selection(body.files)
@@ -112,3 +111,16 @@ def select(graph: Graph, body: DocumentSelect) -> SelectedDocuments:
     return SelectedDocuments(
         total=len(found), sha256s=found[start : start + body.per_page], pages=-(-len(found) // body.per_page)
     )
+
+
+@router.get("/periods", responses={404: error("there is no chunking experiment with that id"), 503: error(NEO4J_DOWN)})
+def periods(graph: Graph, universe: Universe = "parsed", exclude_experiment: str | None = None) -> list[YearCount]:
+    """The years, months and weeks of the documents of `universe` (those of their RAW), the newest year first, with how
+    many documents each has: what `year`, `month` (1-12, from `mes` 03_Marzo) and `week` (Semana_02) of a selection
+    can take. `exclude_experiment`: without the documents that chunking experiment already has."""
+    documents = DocumentSelection(graph)
+    if exclude_experiment is not None and not documents.experiment_exists(exclude_experiment):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, f"there is no chunking experiment with id {exclude_experiment!r}"
+        )
+    return documents.periods(universe, exclude_experiment)

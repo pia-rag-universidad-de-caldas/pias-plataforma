@@ -204,7 +204,6 @@ class FileSelection(BaseModel):
     year: int | None = None  # anio
     month: int | None = Field(default=None, ge=1, le=12)  # the leading number of `mes` (11_Noviembre)
     week: str | None = None  # semana, as stored (Semana_02)
-    code: str | None = None  # codigo
 
 
 class DocumentSelect(BaseModel):

@@ -1,6 +1,6 @@
 """IngestaClient: the routes of ingesta the pipeline uses.
 
-GET  {ingesta}/data?page&per_page&type&year&month&week&code   one page of chunkable files
+GET  {ingesta}/data?page&per_page&type&year&month&week   one page of chunkable files
 GET  {ingesta}/data/file?sha256=                              one file (404: no chunkable file has it)
 POST {ingesta}/runs                                           an ingestion: organizes and puts the current files in data
 GET  {ingesta}/runs/{id}                                      its `estado`: en_curso, terminada or fallida
@@ -23,9 +23,8 @@ def filter_params(selection: Selection) -> QueryParams:
     for key, value in (("year", selection.year), ("month", selection.month)):
         if value is not None:
             params.append((key, value))
-    for key, text in (("week", selection.week), ("code", selection.code)):
-        if text is not None:
-            params.append((key, text))
+    if selection.week is not None:
+        params.append(("week", selection.week))
     return tuple(params)
 
 

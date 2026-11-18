@@ -20,7 +20,7 @@ from pipeline.models.results import (
 
 _STAGE_KEYS = frozenset({"id", "action", "params", "actor", "stages", "max_iterations", "needs", "gives"})
 _SELECTION_KEYS = frozenset(
-    {"all", "pages", "per_page", "sha256s", "from_run", "sample", "seed", "types", "year", "month", "week", "code"}
+    {"all", "pages", "per_page", "sha256s", "from_run", "sample", "seed", "types", "year", "month", "week"}
 )
 
 
@@ -147,7 +147,6 @@ def selection_from_json(value: JsonValue, where: str = "files") -> Selection:
         year=_optional_integer(raw.get("year"), f"{where}.year"),
         month=_optional_integer(raw.get("month"), f"{where}.month"),
         week=_optional_text(raw.get("week"), f"{where}.week"),
-        code=_optional_text(raw.get("code"), f"{where}.code"),
     )
     _check_selection(selection, where)
     return selection
@@ -204,9 +203,8 @@ def selection_to_json(selection: Selection) -> JsonObject:
     for key, value in (("year", selection.year), ("month", selection.month)):
         if value is not None:
             body[key] = value
-    for key, text in (("week", selection.week), ("code", selection.code)):
-        if text is not None:
-            body[key] = text
+    if selection.week is not None:
+        body["week"] = selection.week
     return body
 
 

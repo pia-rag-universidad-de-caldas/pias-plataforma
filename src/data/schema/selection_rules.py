@@ -1,7 +1,8 @@
 """The rules of a selection of documents (feature 062: POST /documents/select), without the API: which fields go
 together. Exactly one mode (`all`, `sha256s`, `pages` or `sample`); `per_page` only with `pages`, which needs it;
 `seed` only with `sample`; the filters (over the document's RAW) only with `all`, `pages` or `sample`; `month` only
-with `year` and `week` only with `month`."""
+with `year` and `week` only with `month`. There is no filter by PIAA code: a code is a single document (its versions),
+not a group to choose from."""
 
 from dataclasses import dataclass
 
@@ -22,11 +23,10 @@ class Selection:
     year: int | None = None
     month: int | None = None  # 1-12: the leading number of the RAW's `mes` (11_Noviembre)
     week: str | None = None  # the RAW's `semana`, as stored (Semana_02)
-    code: str | None = None  # the RAW's `codigo`
 
     @property
     def filtered(self) -> bool:
-        return bool(self.types) or any(v is not None for v in (self.year, self.month, self.week, self.code))
+        return bool(self.types) or any(v is not None for v in (self.year, self.month, self.week))
 
     @property
     def modes(self) -> list[str]:
@@ -49,7 +49,7 @@ def selection_problem(selection: Selection) -> str | None:
     if selection.seed is not None and mode != "sample":
         return "seed only goes with sample"
     if selection.filtered and mode == "sha256s":
-        return "the filters (types, year, month, week, code) don't go with sha256s"
+        return "the filters (types, year, month, week) don't go with sha256s"
     if selection.month is not None and selection.year is None:
         return "month only goes with year"
     if selection.week is not None and selection.month is None:

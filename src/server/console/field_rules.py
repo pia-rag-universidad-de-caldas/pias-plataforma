@@ -57,7 +57,7 @@ class NotWith:
 
 type Rule = OneOf | Requires | NotWith
 
-FILTERS = ("types", "year", "month", "week", "code")  # of a selection of documents (the RAW's)
+FILTERS = ("types", "year", "month", "week")  # of a selection of documents (the RAW's)
 PIPELINE_MODES = ("all", "sha256s", "pages", "sample", "from_run")
 SELECT_MODES = ("all", "sha256s", "pages", "sample")  # POST /data/documents/select (feature 062)
 _CHUNKERS_WITHOUT_SIZE = ("hierarchical", "page")  # only hybrid uses max_tokens, merge_peers and fit

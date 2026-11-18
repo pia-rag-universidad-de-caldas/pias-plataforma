@@ -217,8 +217,13 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("data", "POST", "/documents/select"): Text(
         "elegir documentos",
         "Los JSON parseados (universe parsed) o chunkeados (chunked) que cumplen files: exactamente uno de all, "
-        "sha256s, pages (con per_page) o sample (con seed se repite); filtros del RAW (tipo, año, mes, semana, código) "
-        "con all, pages o sample. exclude_experiment quita los que ese experimento de chunking ya tiene.",
+        "sha256s, pages (con per_page) o sample (con seed se repite); filtros del RAW (tipo, año, mes, semana) con "
+        "all, pages o sample. exclude_experiment quita los que ese experimento de chunking ya tiene.",
+    ),
+    ("data", "GET", "/documents/periods"): Text(
+        "años, meses y semanas",
+        "Los años, meses y semanas (del RAW) de los JSON parseados o chunkeados, con cuántos documentos tiene cada "
+        "uno: lo que pueden tomar year, month y week de una selección. exclude_experiment quita los de ese.",
     ),
     ("data", "GET", "/progress/experiment-embeddings"): Text(
         "avance de un experimento de embeddings",

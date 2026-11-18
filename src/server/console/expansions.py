@@ -40,7 +40,6 @@ def _selection(prefix: str, from_run: bool) -> tuple[Field, ...]:
         _field(f"{prefix}year", "integer", "filtro: año"),
         _field(f"{prefix}month", "integer", "filtro: mes, 1 a 12 (con year)"),
         _field(f"{prefix}week", "text", "filtro: semana (con month)"),
-        _field(f"{prefix}code", "text", "filtro: código del PIAA"),
     ]
     return tuple(found)
 

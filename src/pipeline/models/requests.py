@@ -17,8 +17,9 @@ class PageRange:
 @dataclass(frozen=True)
 class Selection:
     """Exactly one way: `all`, `pages` (with `per_page`), `sha256s`, `sample` (feature 062: that many at random,
-    repeatable with `seed`) or `from_run` (the batch of another run). The filters (`types`, `year`, `month`, `week`,
-    `code`) go with `all`, `pages` and `sample`; `month` needs `year` and `week` needs `month`."""
+    repeatable with `seed`) or `from_run` (the batch of another run). The filters (`types`, `year`, `month`, `week`)
+    go with `all`, `pages` and `sample`; `month` needs `year` and `week` needs `month`. No PIAA code: a code is a
+    single document, not a group to choose from."""
 
     all: bool = False
     pages: PageRange | None = None
@@ -31,11 +32,10 @@ class Selection:
     year: int | None = None
     month: int | None = None
     week: str | None = None
-    code: str | None = None
 
     @property
     def filtered(self) -> bool:
-        return bool(self.types) or any(v is not None for v in (self.year, self.month, self.week, self.code))
+        return bool(self.types) or any(v is not None for v in (self.year, self.month, self.week))
 
 
 @dataclass(frozen=True)

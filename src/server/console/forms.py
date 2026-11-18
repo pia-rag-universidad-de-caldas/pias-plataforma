@@ -91,7 +91,7 @@ Lanza una corrida del pipeline con una copia de la plantilla. Con simulate solo 
 tomaría, sin guardar nada.
 
 PRODUCCIÓN (template: produccion): ingestar → parsear → chunkear → embeber, con las configuraciones activas.
-  files       opcional: solo ese lote (all, pages + per_page, sha256s o from_run, con types/year/month/week/code).
+  files       opcional: solo ese lote (all, pages + per_page, sha256s o from_run, con types/year/month/week).
               Sin files: todo lo que falta.
   part_size   opcional: el lote (o todo el corpus) avanza de a una parte de ese tamaño por parsear → chunkear → \
 embeber

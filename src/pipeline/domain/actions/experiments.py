@@ -104,7 +104,7 @@ class DataParsed(Action):
         " experiment already has"
     )
     parameters = (
-        "files: {all | pages+per_page | sha256s | sample (+seed) | from_run, types, year, month, week, code}; default:"
+        "files: {all | pages+per_page | sha256s | sample (+seed) | from_run, types, year, month, week}; default:"
         " the run's, or all. universe and exclude_experiment come from the chunking stage"
     )
 

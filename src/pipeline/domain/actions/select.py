@@ -67,9 +67,7 @@ class IngestaChunkable(Action):
     module = "ingesta"
     gives = (FILE_BATCH,)
     description = "freezes a batch of chunkable files of ingesta (sha256s): every iteration works on the same"
-    parameters = (
-        "files: {all | pages+per_page | sha256s | from_run, types, year, month, week, code}; default: the run's"
-    )
+    parameters = "files: {all | pages+per_page | sha256s | from_run, types, year, month, week}; default: the run's"
 
     def run(self, context: ActionContext) -> ActionOutput:
         selection = _selection(context)

@@ -76,7 +76,7 @@ class MoveBody:
 class NewRun:
     """`files` (laboratorio, experimentos, and produccion: then only that batch, feature 056): exactly one of {all},
     {pages: {from, to}, per_page}, {sha256s}, {sample, seed?} (feature 062) and {from_run}; the filters types,
-    year, month (with year), week (with month), code go with all, pages and sample. experimentos: `params`
+    year, month (with year), week (with month) go with all, pages and sample. experimentos: `params`
     {"chunkear": {exactly one of "experiment": {name?, description?, chunking: {chunker, max_tokens?,
     merge_peers?}} | "extend": "<chunking experiment id>" | "official": true}, "embeber": {"models": [...]}}.
     `scope` (produccion): new (the just parsed) or all (every parsed document; not with files nor part_size).

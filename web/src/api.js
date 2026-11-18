@@ -107,6 +107,9 @@ export function createApi({ base = "", token = "", fetch: send = globalThis.fetc
     chunkingExperiment: (id) => request("GET", `/chunking/experiments/${enc(id)}`),
     /** body: {universe: parsed|chunked, files, exclude_experiment?, page?, per_page?} → {total, sha256s, pages} (062). */
     selectDocuments: (body) => request("POST", "/data/documents/select", { json: compact(body) }),
+    /** Años, meses y semanas de los documentos con cuántos tiene cada uno: [{year, documents, months: [...]}]. */
+    periods: (universe, exclude) =>
+      request("GET", `/data/documents/periods?universe=${enc(universe)}${exclude ? `&exclude_experiment=${enc(exclude)}` : ""}`),
     processes: () => request("GET", "/processes"),
     /**
      * Sigue /processes/ws: llama a onBoard con cada tablero. Si el socket no abre o se cae (otro origen, 051), sondea

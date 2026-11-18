@@ -22,11 +22,15 @@ import {
   existingModels,
   experimentOption,
   extendable,
+  filterShown,
   filtersBlocked,
   loadDraft,
   modelChoices,
   modelLabel,
   parseSha256s,
+  periodOptions,
+  setPeriod,
+  universeOf,
   readPlan,
   runBody,
   saveDraft,
@@ -42,9 +46,9 @@ import { ENDED_RUN, liveProcesses, runStages } from "./progress.js";
 const PREVIEW_DELAY = 700; // ms sin cambios antes de simular
 const POLL = 2000; // ms entre dos lecturas de la corrida abierta
 const PICK_PAGE = 100; // sha256 por página al elegir
-const MONTHS = ["", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
-const DOCUMENT_FIELDS = ["pages", "per_page", "sample", "seed", "sha256s", "types", "year", "month", "week", "code"];
-const FILTER_FIELDS = ["types", "year", "month", "week", "code"];
+const DOCUMENT_FIELDS = ["pages", "per_page", "sample", "seed", "sha256s", "types", "year", "month", "week"];
+const FILTER_FIELDS = ["types", "year", "month", "week"];
+const PERIOD_FIELDS = ["year", "month", "week"];
 
 function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
@@ -68,6 +72,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   let board = null;
   let stopWatching = null;
   let visible = false;
+  let periods = []; // GET /data/documents/periods del universo de la selección
   let pick = { open: false, page: 1, pages: 1, total: 0, sha256s: [], chosen: new Set(), error: "" };
 
   const controls = {}; // campo → {wrap, inputs, reason}
@@ -76,6 +81,20 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     draft = updateDraft(draft, field, value);
     changed();
     if (field === "chunking" && value === "extend") loadExtendInfo();
+    if (field === "chunking") loadPeriods();
+  }
+
+  async function loadPeriods() {
+    const universe = universeOf(draft);
+    const exclude = draft.chunking === "extend" && draft.extend ? draft.extend : undefined;
+    try {
+      const found = await api.periods(universe, exclude);
+      if (universeOf(draft) !== universe) return;
+      periods = Array.isArray(found) ? found : [];
+    } catch {
+      periods = []; // sin la ruta (servidor anterior) o data caída: solo lo ya elegido
+    }
+    update();
   }
 
   const served = () => (models.length ? models.map((m) => m.name) : null);
@@ -119,7 +138,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   const pickButton = h("button", { type: "button", onclick: () => togglePicker() }, "Elegir de los parseados");
   const pickBox = h("div", { class: "picker", hidden: true });
   const shaCount = h("span", { class: "muted small" });
-  const monthSelect = h("select", { onchange: (e) => set("month", e.target.value) }, MONTHS.map((m) => h("option", { value: m, selected: m === draft.month }, m || "—")));
+  const periodSelects = Object.fromEntries(PERIOD_FIELDS.map((field) => [field, h("select", { onchange: (e) => ((draft = setPeriod(draft, field, e.target.value)), changed()) })]));
 
   const allNote = h("p", { class: "muted small" });
   const pagesBox = h(
@@ -150,11 +169,10 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     h(
       "div",
       { class: "field-grid" },
-      control("types", "Tipo", h("span", { class: "row" }, TYPES.map((t, i) => h("label", { class: "choice" }, typeBoxes[i], ` ${t}`)))),
-      control("year", "Año", input("year", { type: "number", min: 1000, max: 9999, step: 1, placeholder: "2024" })),
-      control("month", "Mes", monthSelect),
-      control("week", "Semana", input("week", { placeholder: "Semana_02" })),
-      control("code", "Código PIAA", input("code", { inputmode: "numeric", maxlength: 6, placeholder: "023560" })),
+      control("types", "Tipo (opcional)", h("span", { class: "row" }, TYPES.map((t, i) => h("label", { class: "choice" }, typeBoxes[i], ` ${t}`)))),
+      control("year", "Año (opcional)", periodSelects.year),
+      control("month", "Mes (opcional)", periodSelects.month),
+      control("week", "Semana (opcional)", periodSelects.week),
     ),
     h("div", { class: "section-problems small" }),
   );
@@ -175,7 +193,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
       control("experiment_description", "Descripción", input("experiment_description", { placeholder: "opcional" })),
       control("chunker", "Chunker", chunkerSelect),
       control("max_tokens", "Tope de tokens (opcional)", input("max_tokens", { type: "number", min: 16, max: 8192, step: 1, placeholder: "el presupuesto de cada modelo" })),
-      control("merge_peers", "Fusionar vecinos", h("span", {}, mergeBox, " merge_peers")),
+      control("merge_peers", "Fusionar vecinos (opcional)", h("span", {}, mergeBox, " merge_peers")),
     ),
     h("p", { class: "muted small" }, "Con hybrid y modelos, el pipeline arma el «fit»: cada chunk cabe en el presupuesto de cada modelo elegido (abajo, «chunk ≤ …»)."),
     noTop,
@@ -256,6 +274,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     embedded = [];
     existing = [];
     set("extend", id);
+    loadPeriods();
     loadExtendInfo();
   }
 
@@ -278,6 +297,11 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     // Documentos: solo los campos del modo elegido; los filtros siempre, cada uno con su motivo si no va.
     for (const [mode, box] of Object.entries(modeBoxes)) box.hidden = draft.mode !== mode;
     allNote.textContent = allText(draft, chunkings.find((e) => e.id === draft.extend)?.name ?? draft.extend);
+    const options = periodOptions(periods, draft);
+    for (const [field, list] of [["year", options.years], ["month", options.months], ["week", options.weeks]]) {
+      replace(periodSelects[field], h("option", { value: "", selected: !draft[field] }, "— todos —"), list.map((o) => h("option", { value: o.value, selected: o.value === String(draft[field]) }, o.label)));
+      controls[field].wrap.hidden = !filterShown(field, draft);
+    }
     const common = filtersBlocked(draft);
     filtersNote.textContent = common ? `· ${common}` : "";
     for (const field of DOCUMENT_FIELDS) {
@@ -297,6 +321,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     officialBox.hidden = draft.chunking !== "official";
     for (const field of ["max_tokens", "merge_peers"]) {
       const c = controls[field];
+      c.wrap.hidden = Boolean(chunkingBlocked(field, draft)); // solo con hybrid: con los demás no se muestran
       const reason = chunkingBlocked(field, draft);
       for (const element of c.wrap.querySelectorAll("input")) element.disabled = Boolean(reason);
       c.wrap.classList.toggle("blocked", Boolean(reason));
@@ -428,7 +453,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   }
 
   async function loadPick(page) {
-    const official = draft.chunking === "official";
+    const official = universeOf(draft) === "chunked";
     const exclude = draft.chunking === "extend" && draft.extend ? draft.extend : undefined;
     replace(pickBox, h("p", { class: "muted small" }, "Leyendo los documentos de data…"));
     try {
@@ -675,7 +700,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
 
   let loaded = false;
   async function reload() {
-    await Promise.all([loadModels(), loadChunkings()]);
+    await Promise.all([loadModels(), loadChunkings(), loadPeriods()]);
     schedulePreview();
   }
 

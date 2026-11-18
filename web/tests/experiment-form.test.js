@@ -9,6 +9,10 @@ import {
   existingModels,
   filtersBlocked,
   modelChoices,
+  periodOptions,
+  filterShown,
+  setPeriod,
+  universeOf,
   blockedReason,
   chunkingBlocked,
   chunkingBody,
@@ -56,7 +60,7 @@ const VALID = [
   { sample: 300, seed: 7 },
   { sample: 300, seed: 7, types: ["pdf"], year: 2024 }, // the run of the 062 spec
   { from_run: "r1" },
-  { all: true, year: 2024, month: 5, week: "Semana_02", code: "023560" },
+  { all: true, year: 2024, month: 5, week: "Semana_02" },
   { pages: { from: 1, to: 1 }, per_page: 5, types: ["pdf"] },
 ];
 
@@ -92,7 +96,7 @@ test("filesMode says the one mode, or null", () => {
 
 test("with a list of sha256 the filters are blocked", () => {
   const d = draft({ mode: "sha256s" });
-  assert.deepEqual(["types", "year", "month", "week", "code"].map((f) => blockedReason(f, d)), Array(5).fill("los filtros no van con una lista de sha256"));
+  assert.deepEqual(["types", "year", "month", "week"].map((f) => blockedReason(f, d)), Array(4).fill("los filtros no van con una lista de sha256"));
 });
 
 test("the month needs a year and the week a month", () => {
@@ -140,7 +144,7 @@ test("what the form builds always follows the rules", () => {
     draft({ mode: "sha256s", sha256s: SHA_A, year: "2024", month: "5", week: "W" }),
     draft({ mode: "all", month: "5", week: "W", seed: "3", per_page: "9" }),
     draft({ mode: "sample", sample: "4", seed: "1", year: "2024", week: "W" }),
-    draft({ mode: "pages", pages_from: "2", pages_to: "3", per_page: "10", seed: "1", code: "023560" }),
+    draft({ mode: "pages", pages_from: "2", pages_to: "3", per_page: "10", seed: "1" }),
   ];
   for (const d of drafts) assert.deepEqual(fileProblems(filesBody(d)), [], JSON.stringify(filesBody(d)));
 });
@@ -392,4 +396,33 @@ test("each mode shows only its own fields and the filters say once why none appl
 test("allText says what «Todos» takes for each way of chunking", () => {
   assert.equal(allText(draft({ chunking: "extend" }), "hybrid 126"), "Todos los parseados que «hybrid 126» todavía no tiene.");
   assert.match(allText(draft({ chunking: "official" })), /chunks oficiales/);
+});
+
+const PERIODS = [
+  { year: 2024, documents: 7, months: [{ month: 3, name: "03_Marzo", documents: 3, weeks: [{ week: "Semana_01", documents: 1 }] }, { month: 11, name: "11_Noviembre", documents: 4, weeks: [] }] },
+  { year: 2023, documents: 5, months: [] },
+];
+
+test("periodOptions gives the years, the months of the chosen year and the weeks of the chosen month", () => {
+  const none = periodOptions(PERIODS, draft());
+  assert.deepEqual([none.years.map((o) => o.label), none.months, none.weeks], [["2024 (7)", "2023 (5)"], [], []]);
+  const march = periodOptions(PERIODS, draft({ year: "2024", month: "3" }));
+  assert.deepEqual([march.months.map((o) => o.value), march.weeks.map((o) => o.label)], [["3", "11"], ["Semana_01 (1)"]]);
+});
+
+test("a chosen period that data no longer has stays as an option", () => {
+  assert.deepEqual(periodOptions(PERIODS, draft({ year: "1999" })).years.at(-1), { value: "1999", label: "1999" });
+});
+
+test("the month shows only with a year and the week only with a month", () => {
+  assert.deepEqual([filterShown("month", draft()), filterShown("month", draft({ year: "2024" })), filterShown("week", draft({ year: "2024" })), filterShown("week", draft({ year: "2024", month: "3" }))], [false, true, false, true]);
+});
+
+test("changing the year clears month and week; changing the month, the week", () => {
+  const d = draft({ year: "2024", month: "3", week: "Semana_01" });
+  assert.deepEqual([setPeriod(d, "year", "2023"), setPeriod(d, "month", "11")].map((x) => [x.year, x.month, x.week]), [["2023", "", ""], ["2024", "11", ""]]);
+});
+
+test("official chunks choose among the chunked documents, the rest among the parsed", () => {
+  assert.deepEqual([universeOf(draft({ chunking: "official" })), universeOf(draft({ chunking: "extend" }))], ["chunked", "parsed"]);
 });

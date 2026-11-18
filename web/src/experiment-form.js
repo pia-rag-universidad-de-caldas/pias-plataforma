@@ -4,7 +4,7 @@
 //
 // El borrador, como lo edita el formulario y se guarda en el navegador (todo texto salvo `types`, `models` y
 // `merge_peers`):
-//   {mode, pages_from, pages_to, per_page, sample, seed, sha256s, types, year, month, week, code,
+//   {mode, pages_from, pages_to, per_page, sample, seed, sha256s, types, year, month, week,
 //    chunking, experiment_name, experiment_description, chunker, max_tokens, merge_peers, extend, models}
 // `mode`: all | pages | sample | sha256s. `chunking`: new | extend | official. `models`: los marcados; con «agregar»,
 // los que el experimento ya tiene van además siempre (chosenModels).
@@ -15,7 +15,7 @@ export const STORAGE_KEY = "prueba-chunking.web.experiments";
 export const MODES = ["all", "pages", "sample", "sha256s"];
 export const MODE_LABELS = { all: "Todos", pages: "Por páginas", sample: "Muestra al azar", sha256s: "Lista de sha256" };
 export const TYPES = ["pdf", "docx", "doc"]; // ingesta: SUPPORTED_TYPES
-export const FILTERS = ["types", "year", "month", "week", "code"];
+export const FILTERS = ["types", "year", "month", "week"]; // sin código PIAA: un código es un solo documento
 export const CHUNKERS = ["hybrid", "hierarchical", "page"]; // chunking: CHUNKERS
 export const HYBRID = "hybrid";
 export const CHUNKING_MODES = ["new", "extend", "official"];
@@ -81,7 +81,6 @@ export function blankDraft() {
     year: "",
     month: "",
     week: "",
-    code: "",
     chunking: "new",
     experiment_name: "",
     experiment_description: "",
@@ -174,7 +173,6 @@ export function filesBody(draft) {
   if (usable("year")) files.year = integer(draft.year);
   if (usable("month")) files.month = integer(draft.month);
   if (usable("week")) files.week = text(draft.week);
-  if (usable("code")) files.code = text(draft.code);
   return files;
 }
 
@@ -192,6 +190,42 @@ export function chunkingBody(draft) {
   if (text(draft.experiment_description)) experiment.description = text(draft.experiment_description);
   experiment.chunking = chunking;
   return { experiment };
+}
+
+/**
+ * Las opciones de los filtros de fecha, de GET /data/documents/periods ([{year, documents, months: [{month, name,
+ * documents, weeks: [{week, documents}]}]}]): los años; los meses del año elegido; las semanas del mes elegido.
+ * Cada opción {value, label: "2024 (7)"}, con cuántos documentos tiene; uno elegido que ya no está sigue como opción (sin conteo).
+ */
+export function periodOptions(periods, draft) {
+  const option = (value, name, documents) => ({ value: String(value), label: `${name} (${documents})` });
+  const keep = (list, value) => (value && !list.some((o) => o.value === value) ? [...list, { value, label: value }] : list);
+  const years = (periods ?? []).map((y) => option(y.year, y.year, y.documents));
+  const year = (periods ?? []).find((y) => String(y.year) === text(draft.year));
+  const months = (year?.months ?? []).map((m) => option(m.month, m.name, m.documents));
+  const month = (year?.months ?? []).find((m) => String(m.month) === text(draft.month));
+  const weeks = (month?.weeks ?? []).map((w) => option(w.week, w.week, w.documents));
+  return { years: keep(years, text(draft.year)), months: keep(months, text(draft.month)), weeks: keep(weeks, text(draft.week)) };
+}
+
+/** Si un filtro se muestra: el mes solo con un año elegido, la semana solo con un mes. */
+export function filterShown(field, draft) {
+  if (field === "month") return filled(draft, "year");
+  if (field === "week") return filled(draft, "month") && filled(draft, "year");
+  return true;
+}
+
+/** Un filtro de fecha cambiado: cambiar el año borra el mes y la semana; cambiar el mes, la semana. */
+export function setPeriod(draft, field, value) {
+  const next = { ...draft, [field]: value };
+  if (field === "year") Object.assign(next, { month: "", week: "" });
+  if (field === "month") next.week = "";
+  return next;
+}
+
+/** El universo de GET /data/documents/periods y del selector de sha256: oficial = con chunks oficiales. */
+export function universeOf(draft) {
+  return draft.chunking === "official" ? "chunked" : "parsed";
 }
 
 /** Por qué un control de Chunking no se puede usar ("" si se puede). */
@@ -362,7 +396,6 @@ export function filtersText(files) {
   if (files.year !== undefined) parts.push(String(files.year));
   if (files.month !== undefined) parts.push(`mes ${files.month}`);
   if (files.week !== undefined) parts.push(files.week);
-  if (files.code !== undefined) parts.push(`PIAA ${files.code}`);
   return parts.length ? `de ${parts.join(", ")}` : "";
 }
 

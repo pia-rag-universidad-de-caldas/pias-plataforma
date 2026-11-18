@@ -6,7 +6,8 @@
 // `merge_peers`):
 //   {name, mode, pages_from, pages_to, per_page, sample, seed, sha256s, types, year, month, week, code,
 //    chunking, experiment_name, experiment_description, chunker, max_tokens, merge_peers, extend, models}
-// `mode`: all | pages | sample | sha256s. `chunking`: new | extend | official.
+// `mode`: all | pages | sample | sha256s. `chunking`: new | extend | official. `models`: los marcados; con «agregar»,
+// los que el experimento ya tiene van además siempre (chosenModels).
 
 export const TEMPLATE = "experimentos"; // pipeline: config.EXPERIMENTS_TEMPLATE
 export const STORAGE_KEY = "prueba-chunking.web.experiments";
@@ -104,6 +105,22 @@ function filled(draft, field) {
   return text(draft[field]) !== "";
 }
 
+/** Lo que toma «Todos» según de dónde salen los chunks; `experiment`: el nombre del existente. */
+export function allText(draft, experiment = "") {
+  if (draft.chunking === "official") return "Todos los documentos con chunks oficiales.";
+  if (draft.chunking === "extend") return `Todos los parseados que ${experiment ? `«${experiment}»` : "el experimento"} todavía no tiene.`;
+  return "Todos los documentos parseados.";
+}
+
+/** Los campos de Documentos que se muestran con cada modo (los filtros se muestran siempre, con su motivo si no van). */
+export const MODE_FIELDS = { all: [], pages: ["pages", "per_page"], sample: ["sample", "seed"], sha256s: ["sha256s"] };
+
+/** El motivo común si ningún filtro va con el modo ("" si alguno va): se dice una vez y no en cada filtro. */
+export function filtersBlocked(draft) {
+  const reasons = new Set(FILTERS.map((f) => FILE_RULES.find((r) => r.field === f && r.modes && !r.modes.includes(draft.mode))?.reason ?? ""));
+  return reasons.size === 1 ? [...reasons][0] : "";
+}
+
 /**
  * Por qué un control de Documentos no se puede usar con lo elegido ("" si se puede): los del modo (páginas, muestra,
  * lista) solo con su modo; el resto, la tabla FILE_RULES. Un campo que requiere otro bloqueado también queda bloqueado.
@@ -184,13 +201,64 @@ export function chunkingBlocked(field, draft) {
   return "";
 }
 
+/**
+ * Los experimentos de embeddings que ya tiene el experimento de chunking elegido para agregar (GET
+ * /embeddings/experiments?chunking_experiment=, el más nuevo primero), uno por modelo: el más nuevo, el mismo que el
+ * pipeline continúa. [{model, id, status, documents, served}]; `served`: los nombres de GET /embeddings/models (null:
+ * no se sabe, se dan por servidos).
+ */
+export function existingModels(experiments, served = null) {
+  const found = new Map();
+  for (const e of experiments ?? []) {
+    if (!e?.model || found.has(e.model)) continue;
+    found.set(e.model, { model: e.model, id: e.id, status: e.status, documents: e.documents ?? 0, served: served ? served.includes(e.model) : true });
+  }
+  return [...found.values()];
+}
+
+/** Los existentes que cuentan: solo con «agregar a uno existente» y solo los que embeddings todavía sirve. */
+function kept(draft, existing) {
+  return draft.chunking === "extend" ? (existing ?? []).filter((e) => e.served !== false).map((e) => e.model) : [];
+}
+
+/**
+ * Los modelos de `embeber.models`. Con «agregar a uno existente», los que el experimento ya tiene van siempre (así
+ * reciben los documentos nuevos) y los marcados además (uno nuevo embebe todos sus documentos, los de antes y los
+ * nuevos). En el orden de `order` (GET /embeddings/models).
+ */
+export function chosenModels(draft, existing = [], order = []) {
+  const chosen = new Set([...kept(draft, existing), ...(draft.models ?? [])]);
+  const ordered = order.filter((m) => chosen.has(m));
+  return [...ordered, ...[...chosen].filter((m) => !order.includes(m))];
+}
+
+/**
+ * Cada modelo servido como casilla: {name, checked, locked, note}. `locked`: uno que el experimento de chunking ya
+ * tiene (con «agregar»): va siempre, no se desmarca. `note`: qué le va a pasar.
+ */
+export function modelChoices(models, draft, existing = []) {
+  const mine = new Map(draft.chunking === "extend" ? (existing ?? []).map((e) => [e.model, e]) : []);
+  return (models ?? []).map((model) => {
+    const had = mine.get(model.name);
+    const checked = Boolean(had) || (draft.models ?? []).includes(model.name);
+    let note = "";
+    if (had) note = `ya tiene ${had.id} (${plural(had.documents, "documento", "documentos")}): se le agregan los documentos nuevos`;
+    else if (!checked) note = "";
+    else if (draft.chunking === "extend") note = "nuevo: embebe todos los documentos del experimento, los que ya tenía y los nuevos";
+    else if (draft.chunking === "official") note = "embebe los fragmentos oficiales de la selección";
+    else note = "crea un experimento de embeddings sobre el nuevo de chunking";
+    return { name: model.name, checked, locked: Boolean(had), note };
+  });
+}
+
 /** El cuerpo de POST /pipeline/runs; `simulate` solo si se pide. Sin modelos no va `embeber` (= solo chunkear). */
-export function runBody(draft, { simulate = false } = {}) {
+export function runBody(draft, { simulate = false, existing = [], order = [] } = {}) {
   const body = { template: TEMPLATE };
   if (text(draft.name)) body.name = text(draft.name);
   body.files = filesBody(draft);
   body.params = { chunkear: chunkingBody(draft) };
-  if ((draft.models ?? []).length) body.params.embeber = { models: [...draft.models] };
+  const models = chosenModels(draft, existing, order);
+  if (models.length) body.params.embeber = { models };
   if (simulate) body.simulate = true;
   return body;
 }
@@ -199,7 +267,7 @@ export function runBody(draft, { simulate = false } = {}) {
  * Lo que impide simular o lanzar: [{section, field, message}] (section: documents | chunking | embeddings). `served`:
  * los nombres de GET /embeddings/models (si se sabe), para no mandar uno que ya no se sirve.
  */
-export function draftProblems(draft, served = null) {
+export function draftProblems(draft, served = null, existing = []) {
   const problems = [];
   const add = (section, field, message) => problems.push({ section, field, message });
   if (!MODES.includes(draft.mode)) add("documents", "mode", "Elige cómo se toman los documentos.");
@@ -235,7 +303,7 @@ export function draftProblems(draft, served = null) {
     }
   }
   if (draft.chunking === "extend" && !text(draft.extend)) add("chunking", "extend", "Elige el experimento de chunking al que se agrega.");
-  const models = draft.models ?? [];
+  const models = chosenModels(draft, existing, served ?? []);
   if (draft.chunking === "official" && !models.length) add("embeddings", "models", "Con «oficial» elige al menos un modelo: si no, no hay nada que hacer.");
   if (served) {
     const gone = models.filter((m) => !served.includes(m));
@@ -326,9 +394,9 @@ export function chunkingText(draft, experiments = []) {
 }
 
 /** "300 documentos al azar de pdf, 2024 → experimento nuevo hybrid → MiniLM + bge-m3". */
-export function summaryText(draft, { experiments = [], plan = null } = {}) {
+export function summaryText(draft, { experiments = [], plan = null, existing = [], order = [] } = {}) {
   const files = filesBody(draft);
-  const models = (draft.models ?? []).map(shortModel);
+  const models = chosenModels(draft, existing, order).map(shortModel);
   const embed = models.length ? models.join(" + ") : "sin embeddings (solo chunking)";
   return [documentsText(files, plan?.documents), chunkingText(draft, experiments), embed].join(" → ");
 }

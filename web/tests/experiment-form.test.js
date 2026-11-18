@@ -1,8 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  MODE_FIELDS,
   STORAGE_KEY,
+  allText,
   blankDraft,
+  chosenModels,
+  existingModels,
+  filtersBlocked,
+  modelChoices,
   blockedReason,
   chunkingBlocked,
   chunkingBody,
@@ -333,4 +339,57 @@ test("a stored draft with unknown values falls back to valid ones", () => {
 
 test("saveDraft says false when the browser won't keep it", () => {
   assert.equal(saveDraft(draft(), { setItem: () => { throw new Error("full"); } }), false);
+});
+
+const EMBEDDED = [
+  { id: "ee3", model: BGE, status: "finished", documents: 40 },
+  { id: "ee2", model: MINILM, status: "finished", documents: 40 },
+  { id: "ee1", model: BGE, status: "finished", documents: 10 },
+  { id: "ee0", model: "gone/model", status: "finished", documents: 5 },
+];
+const ORDER = MODELS.map((m) => m.name);
+
+test("existingModels keeps the newest experiment of each model and whether it is still served", () => {
+  assert.deepEqual(existingModels(EMBEDDED, ORDER).map((e) => [e.model, e.id, e.served]), [
+    [BGE, "ee3", true],
+    [MINILM, "ee2", true],
+    ["gone/model", "ee0", false],
+  ]);
+});
+
+test("adding to an existing experiment always sends the models it already has, plus the marked ones", () => {
+  const existing = existingModels(EMBEDDED, ORDER);
+  const d = draft({ chunking: "extend", extend: "c1", models: [E5] });
+  assert.deepEqual(chosenModels(d, existing, ORDER), [MINILM, E5, BGE]);
+  assert.deepEqual(runBody(d, { existing, order: ORDER }).params.embeber, { models: [MINILM, E5, BGE] });
+});
+
+test("the existing models only count when adding to that experiment", () => {
+  const existing = existingModels(EMBEDDED, ORDER);
+  assert.deepEqual(chosenModels(draft({ chunking: "new", models: [E5] }), existing, ORDER), [E5]);
+});
+
+test("modelChoices locks the models the experiment has and says what happens to each", () => {
+  const existing = existingModels(EMBEDDED, ORDER);
+  const choices = modelChoices(MODELS, draft({ chunking: "extend", extend: "c1", models: [E5] }), existing);
+  assert.deepEqual(choices.map((c) => [c.checked, c.locked]), [[true, true], [true, false], [true, true]]);
+  assert.match(choices[0].note, /se le agregan los documentos nuevos/);
+  assert.match(choices[1].note, /los que ya tenía y los nuevos/);
+});
+
+test("with official, an existing model alone isn't enough: one has to be marked", () => {
+  const existing = existingModels(EMBEDDED, ORDER);
+  assert.equal(draftProblems(draft({ chunking: "official" }), ORDER, existing)[0].field, "models");
+  assert.deepEqual(draftProblems(draft({ chunking: "extend", extend: "c1" }), ORDER, existing), []);
+});
+
+test("each mode shows only its own fields and the filters say once why none applies", () => {
+  assert.deepEqual(MODE_FIELDS.pages, ["pages", "per_page"]);
+  assert.equal(filtersBlocked(draft({ mode: "sha256s" })), "los filtros no van con una lista de sha256");
+  assert.equal(filtersBlocked(draft({ mode: "sample" })), "");
+});
+
+test("allText says what «Todos» takes for each way of chunking", () => {
+  assert.equal(allText(draft({ chunking: "extend" }), "hybrid 126"), "Todos los parseados que «hybrid 126» todavía no tiene.");
+  assert.match(allText(draft({ chunking: "official" })), /chunks oficiales/);
 });

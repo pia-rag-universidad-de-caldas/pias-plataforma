@@ -727,8 +727,28 @@ select {
   gap: 6px;
 }
 
-.sub[hidden],
-.picker[hidden] {
+.exp-form [hidden] {
+  display: none !important;
+}
+
+.filters-head {
+  gap: 8px;
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.model-row.locked {
+  background: var(--bg);
+  border-color: var(--line);
+}
+
+.gone-models {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.gone-models:empty {
   display: none;
 }
 

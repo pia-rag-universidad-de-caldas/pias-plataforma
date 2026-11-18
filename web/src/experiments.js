@@ -9,16 +9,22 @@ import {
   CHUNKING_MODES,
   HYBRID,
   MODES,
+  MODE_FIELDS,
   MODE_LABELS,
   TYPES,
+  allText,
   blockedReason,
+  chosenModels,
   chunkingBlocked,
   chunkingConfigText,
   draftProblems,
   errorTargets,
+  existingModels,
   experimentOption,
   extendable,
+  filtersBlocked,
   loadDraft,
+  modelChoices,
   modelLabel,
   parseSha256s,
   readPlan,
@@ -38,6 +44,7 @@ const POLL = 2000; // ms entre dos lecturas de la corrida abierta
 const PICK_PAGE = 100; // sha256 por página al elegir
 const MONTHS = ["", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
 const DOCUMENT_FIELDS = ["pages", "per_page", "sample", "seed", "sha256s", "types", "year", "month", "week", "code"];
+const FILTER_FIELDS = ["types", "year", "month", "week", "code"];
 
 function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
@@ -48,6 +55,8 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   let models = []; // GET /embeddings/models
   let chunkings = []; // GET /chunking/experiments
   let extendInfo = null; // GET /chunking/experiments/{id} del elegido para agregar
+  let embedded = []; // GET /embeddings/experiments?chunking_experiment= del elegido para agregar
+  let existing = []; // existingModels(embedded): uno por modelo, con si embeddings todavía lo sirve
   let preview = { state: "idle" };
   let sequence = 0;
   let timer = null;
@@ -68,6 +77,11 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     changed();
     if (field === "chunking" && value === "extend") loadExtendInfo();
   }
+
+  const served = () => (models.length ? models.map((m) => m.name) : null);
+  const order = () => models.map((m) => m.name);
+  const chosen = () => chosenModels(draft, existing, order());
+  const bodyOptions = () => ({ existing, order: order() });
 
   function changed() {
     saveDraft(draft, storage);
@@ -107,21 +121,32 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   const shaCount = h("span", { class: "muted small" });
   const monthSelect = h("select", { onchange: (e) => set("month", e.target.value) }, MONTHS.map((m) => h("option", { value: m, selected: m === draft.month }, m || "—")));
 
+  const allNote = h("p", { class: "muted small" });
+  const pagesBox = h(
+    "div",
+    { class: "field-grid" },
+    control("pages", "Páginas (desde – hasta)", h("span", { class: "row nowrap" }, input("pages_from", { type: "number", min: 1, step: 1 }), "–", input("pages_to", { type: "number", min: 1, step: 1 }))),
+    control("per_page", "Por página", input("per_page", { type: "number", min: 1, step: 1 })),
+  );
+  const sampleBox = h(
+    "div",
+    { class: "field-grid" },
+    control("sample", "Muestra (cuántos)", input("sample", { type: "number", min: 1, step: 1, placeholder: "300" })),
+    control("seed", "Semilla (opcional)", input("seed", { type: "number", step: 1, placeholder: "al azar" })),
+  );
+  const shaBox = h("div", { class: "sub" }, control("sha256s", "Lista de sha256", shaArea, h("span", { class: "row" }, pickButton, shaCount)), pickBox);
+  const modeBoxes = { all: allNote, pages: pagesBox, sample: sampleBox, sha256s: shaBox };
+  const filtersNote = h("span", { class: "reason small" });
   const documentsSection = h(
     "fieldset",
     { class: "exp-section" },
-    h("legend", {}, "1. Documentos"),
+    h("legend", {}, "3. Documentos"),
     choice("exp-mode", MODES, MODE_LABELS, "mode"),
-    h(
-      "div",
-      { class: "field-grid" },
-      control("pages", "Páginas (desde – hasta)", h("span", { class: "row nowrap" }, input("pages_from", { type: "number", min: 1, step: 1 }), "–", input("pages_to", { type: "number", min: 1, step: 1 }))),
-      control("per_page", "Por página", input("per_page", { type: "number", min: 1, step: 1 })),
-      control("sample", "Muestra (cuántos)", input("sample", { type: "number", min: 1, step: 1, placeholder: "300" })),
-      control("seed", "Semilla (opcional)", input("seed", { type: "number", step: 1, placeholder: "al azar" })),
-    ),
-    control("sha256s", "Lista de sha256", shaArea, h("span", { class: "row" }, pickButton, shaCount)),
-    pickBox,
+    allNote,
+    pagesBox,
+    sampleBox,
+    shaBox,
+    h("div", { class: "row filters-head" }, h("strong", { class: "small" }, "Filtros"), filtersNote),
     h(
       "div",
       { class: "field-grid" },
@@ -134,7 +159,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     h("div", { class: "section-problems small" }),
   );
 
-  // --- 2. Chunking ---
+  // --- 1. Chunking ---
   const extendSelect = h("select", { onchange: (e) => setExtend(e.target.value) });
   const extendDetails = h("p", { class: "muted small" });
   const chunkerSelect = h("select", { onchange: (e) => set("chunker", e.target.value) }, CHUNKERS.map((c) => h("option", { value: c, selected: c === draft.chunker }, c)));
@@ -166,7 +191,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   const chunkingSection = h(
     "fieldset",
     { class: "exp-section" },
-    h("legend", {}, "2. Chunking"),
+    h("legend", {}, "1. Chunking"),
     choice("exp-chunking", CHUNKING_MODES, CHUNKING_LABELS, "chunking"),
     newBox,
     extendBox,
@@ -174,14 +199,17 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     h("div", { class: "section-problems small" }),
   );
 
-  // --- 3. Embeddings ---
+  // --- 2. Embeddings ---
   const modelList = h("div", { class: "model-list" });
+  const embeddingsHint = h("p", { class: "muted small" });
+  const goneList = h("ul", { class: "small warn-text gone-models" });
   const embeddingsSection = h(
     "fieldset",
     { class: "exp-section" },
-    h("legend", {}, "3. Embeddings"),
-    h("p", { class: "muted small" }, "Un experimento de embeddings por modelo; si el de chunking ya tiene uno de ese modelo, se continúa. Ninguno = solo chunkear."),
+    h("legend", {}, "2. Embeddings"),
+    embeddingsHint,
     modelList,
+    goneList,
     h("div", { class: "section-problems small" }),
   );
 
@@ -206,7 +234,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
             h(
               "label",
               { class: "model-row", "data-model": model.name },
-              h("input", { type: "checkbox", checked: draft.models.includes(model.name), onchange: (e) => ((draft = toggleModel(draft, model.name, e.target.checked, models.map((m) => m.name))), changed()) }),
+              h("input", { type: "checkbox", checked: draft.models.includes(model.name), onchange: (e) => ((draft = toggleModel(draft, model.name, e.target.checked, order())), changed()) }),
               h("span", { class: "model-text" }, h("span", { class: "model-name", title: model.name }), h("span", { class: "model-note small" })),
             ),
           )
@@ -226,6 +254,8 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
 
   function setExtend(id) {
     extendInfo = null;
+    embedded = [];
+    existing = [];
     set("extend", id);
     loadExtendInfo();
   }
@@ -233,23 +263,30 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   async function loadExtendInfo() {
     const id = draft.extend;
     if (!id || draft.chunking !== "extend") return update();
-    try {
-      const info = await api.chunkingExperiment(id);
-      if (draft.extend === id) extendInfo = info;
-    } catch (error) {
-      extendInfo = { error: error.message };
-    }
-    update();
+    const [info, found] = await Promise.all([
+      api.chunkingExperiment(id).catch((error) => ({ error: error.message })),
+      api.embeddingsExperiments(id).catch(() => []),
+    ]);
+    if (draft.extend !== id) return;
+    extendInfo = info;
+    embedded = found ?? [];
+    existing = existingModels(embedded, served());
+    changed();
   }
 
   function update() {
     // Documentos: cada control con su motivo si no va con lo elegido.
+    // Documentos: solo los campos del modo elegido; los filtros siempre, cada uno con su motivo si no va.
+    for (const [mode, box] of Object.entries(modeBoxes)) box.hidden = draft.mode !== mode;
+    allNote.textContent = allText(draft, chunkings.find((e) => e.id === draft.extend)?.name ?? draft.extend);
+    const common = filtersBlocked(draft);
+    filtersNote.textContent = common ? `· ${common}` : "";
     for (const field of DOCUMENT_FIELDS) {
       const c = controls[field];
-      const reason = blockedReason(field, draft);
+      const reason = MODE_FIELDS[draft.mode]?.includes(field) || FILTER_FIELDS.includes(field) ? blockedReason(field, draft) : "";
       for (const element of c.wrap.querySelectorAll("input, select, textarea, button")) element.disabled = Boolean(reason);
       c.wrap.classList.toggle("blocked", Boolean(reason));
-      c.reason.textContent = reason;
+      c.reason.textContent = common && FILTER_FIELDS.includes(field) ? "" : reason;
     }
     const { valid, invalid } = parseSha256s(draft.sha256s);
     shaCount.textContent = draft.mode === "sha256s" ? `${plural(valid.length, "sha256", "sha256")}${invalid.length ? ` · ${invalid.length} no válidos` : ""}` : "";
@@ -266,7 +303,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
       c.wrap.classList.toggle("blocked", Boolean(reason));
       c.reason.textContent = reason;
     }
-    noTop.hidden = !(draft.chunker !== HYBRID && draft.models.length);
+    noTop.hidden = !(draft.chunker !== HYBRID && chosen().length);
     if (extendInfo?.error) replace(extendDetails, h("span", { class: "error" }, extendInfo.error));
     else if (extendInfo && extendInfo.id === draft.extend) {
       const selections = (extendInfo.selections ?? []).map((s) => `${dateTime(s.at)}: ${s.kind === "created" ? "creado" : "agregados"} ${s.documents}`).join(" · ");
@@ -279,19 +316,35 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     } else replace(extendDetails);
 
     // Embeddings: cada modelo con su presupuesto y, si la simulación lo dijo, por qué no cabe.
+    // Embeddings: depende del chunking. Con «agregar», los modelos que el experimento ya tiene van marcados y fijos.
+    const extendPending = draft.chunking === "extend" && !draft.extend;
+    embeddingsHint.textContent = {
+      new: "Un experimento de embeddings por modelo marcado, sobre el experimento de chunking nuevo. Ninguno = solo chunkear.",
+      extend: extendPending
+        ? "Elige arriba el experimento de chunking: aquí aparecen marcados los modelos que ya tiene."
+        : "Los modelos que el experimento ya tiene van siempre: se les agregan los documentos nuevos. Marca otro para embeber con él todos sus documentos, los de antes y los nuevos.",
+      official: "Los fragmentos oficiales de la selección se embeben con cada modelo marcado, al lado del activo. Al menos uno.",
+    }[draft.chunking] ?? "";
     const modelErrors = preview.state === "error" ? preview.targets.models : {};
-    const actions = preview.state === "ok" ? new Map(preview.plan.models.map((m) => [m.model, m.text])) : new Map();
+    const choices = new Map(modelChoices(models, draft, existing).map((c) => [c.name, c]));
     for (const row of modelList.querySelectorAll(".model-row")) {
       const model = models.find((m) => m.name === row.dataset.model);
-      if (!model) continue;
+      const item = choices.get(row.dataset.model);
+      if (!model || !item) continue;
+      const box = row.querySelector("input");
+      box.checked = item.checked;
+      box.disabled = item.locked;
+      row.classList.toggle("locked", item.locked);
       row.querySelector(".model-name").textContent = modelLabel(model, draft);
       const problem = modelErrors[model.name];
       row.classList.toggle("bad", Boolean(problem));
-      row.querySelector(".model-note").textContent = problem ?? (draft.models.includes(model.name) ? actions.get(model.name) ?? "" : "");
+      row.querySelector(".model-note").textContent = problem ?? item.note;
     }
+    const gone = draft.chunking === "extend" ? existing.filter((e) => !e.served) : [];
+    replace(goneList, gone.map((e) => h("li", {}, `${shortModel(e.model)} (${e.id}): embeddings ya no sirve este modelo; no recibe los documentos nuevos.`)));
 
     // Lo que impide simular o lanzar, en su sección.
-    const problems = draftProblems(draft, models.length ? models.map((m) => m.name) : null);
+    const problems = draftProblems(draft, served(), existing);
     for (const [key, section] of Object.entries(sections)) {
       const own = problems.filter((p) => p.section === key).map((p) => h("div", { class: "error" }, p.message));
       if (preview.state === "error" && preview.targets.section === key) own.push(h("div", { class: "error" }, preview.error.message));
@@ -299,7 +352,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
     }
     replace(generalProblems, preview.state === "error" && preview.targets.section === "general" ? h("div", { class: "error" }, preview.error.message) : null);
     drawPreview(problems);
-    summaryBox.textContent = summaryText(draft, { experiments: chunkings, plan: preview.state === "ok" ? preview.plan : null });
+    summaryBox.textContent = summaryText(draft, { experiments: chunkings, plan: preview.state === "ok" ? preview.plan : null, ...bodyOptions() });
     launch.disabled = launching || problems.length > 0;
   }
 
@@ -324,7 +377,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   function schedulePreview() {
     clearTimeout(timer);
     sequence++;
-    if (draftProblems(draft, models.length ? models.map((m) => m.name) : null).length) {
+    if (draftProblems(draft, served(), existing).length) {
       preview = { state: "idle" };
       return update();
     }
@@ -336,12 +389,12 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   async function simulate() {
     const mine = ++sequence;
     try {
-      const answer = await api.startRun(runBody(draft, { simulate: true }));
+      const answer = await api.startRun(runBody(draft, { simulate: true, ...bodyOptions() }));
       if (mine !== sequence) return;
       preview = { state: "ok", plan: readPlan(answer) };
     } catch (error) {
       if (mine !== sequence) return;
-      preview = { state: "error", error, targets: errorTargets(error, draft.models) };
+      preview = { state: "error", error, targets: errorTargets(error, chosen()) };
     }
     update();
   }
@@ -349,17 +402,17 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
   async function start() {
     update();
     if (launch.disabled) return;
-    const summary = summaryText(draft, { experiments: chunkings, plan: preview.state === "ok" ? preview.plan : null });
+    const summary = summaryText(draft, { experiments: chunkings, plan: preview.state === "ok" ? preview.plan : null, ...bodyOptions() });
     if (!confirm(`¿Lanzar el pipeline de experimentos?\n\n${summary}`)) return;
     launching = true;
     update();
     try {
-      const answer = await api.startRun(runBody(draft));
+      const answer = await api.startRun(runBody(draft, bodyOptions()));
       if (!answer?.run) throw new Error("El pipeline no devolvió la corrida.");
       await loadRuns();
       open(answer.run.id, answer.run);
     } catch (error) {
-      preview = { state: "error", error, targets: errorTargets(error, draft.models) };
+      preview = { state: "error", error, targets: errorTargets(error, chosen()) };
       onError(error);
     } finally {
       launching = false;
@@ -587,6 +640,7 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
       models = [];
       onError(error);
     }
+    existing = existingModels(embedded, served());
     drawModels();
   }
 
@@ -606,11 +660,11 @@ export function createExperiments(root, api, { onError, storage, onCompare, onFi
       "section",
       { class: "exp-form" },
       h("div", { class: "row" }, h("h2", { class: "grow" }, "Preparar un experimento"), h("button", { type: "button", class: "link", title: "Volver a leer modelos y experimentos", onclick: () => reload() }, "↻")),
-      h("p", { class: "muted small" }, "Lo lanza y lo sigue el pipeline («experimentos»): elige los documentos, los chunkea y los embebe con cada modelo."),
+      h("p", { class: "muted small" }, "Lo lanza y lo sigue el pipeline («experimentos»): de dónde salen los chunks, con qué modelos se embeben y qué documentos entran."),
       nameInput,
-      documentsSection,
       chunkingSection,
       embeddingsSection,
+      documentsSection,
       previewBox,
       generalProblems,
       h("div", { class: "launch" }, summaryBox, h("div", { class: "row" }, h("span", { class: "grow" }), launch)),

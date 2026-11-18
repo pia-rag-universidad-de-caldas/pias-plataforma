@@ -154,3 +154,55 @@ test("watchProcesses polls when there is no WebSocket", async () => {
   });
   assert.deepEqual(board, { processes: [] });
 });
+
+// --- 063: el pipeline de experimentos ---
+
+test("startRun posts the body as it is, simulate included", async () => {
+  const fake = fakeFetch(200, { status: "simulated", run: null, batch: [], plan: {} });
+  const body = { template: "experimentos", files: { all: true }, params: { chunkear: { official: true }, embeber: { models: ["m"] } }, simulate: true };
+  await createApi({ fetch: fake.send }).startRun(body);
+  assert.deepEqual([fake.calls[0].url, fake.calls[0].method, JSON.parse(fake.calls[0].body)], ["/pipeline/runs", "POST", body]);
+});
+
+test("resumeRun and cancelRun post to the run", async () => {
+  const fake = fakeFetch(200, {});
+  const api = createApi({ fetch: fake.send });
+  await api.resumeRun("r 1");
+  await api.cancelRun("r1");
+  assert.deepEqual(fake.calls.map((c) => [c.method, c.url]), [
+    ["POST", "/pipeline/runs/r%201/resume"],
+    ["POST", "/pipeline/runs/r1/cancel"],
+  ]);
+});
+
+test("the reads of the experiments tab go to their modules", async () => {
+  const fake = fakeFetch(200, []);
+  const api = createApi({ fetch: fake.send });
+  await api.runs();
+  await api.embeddingModels();
+  await api.embeddingsExperiments("c/1");
+  await api.embeddingsExperiment("e1");
+  await api.embeddingsRun("x1");
+  await api.chunkingExperiments();
+  await api.chunkingExperiment("c1");
+  assert.deepEqual(fake.calls.map((c) => [c.method, c.url]), [
+    ["GET", "/pipeline/runs"],
+    ["GET", "/embeddings/models"],
+    ["GET", "/embeddings/experiments?chunking_experiment=c%2F1"],
+    ["GET", "/embeddings/experiments/e1"],
+    ["GET", "/embeddings/runs/x1"],
+    ["GET", "/chunking/experiments"],
+    ["GET", "/chunking/experiments/c1"],
+  ]);
+});
+
+test("selectDocuments asks data without the empty keys", async () => {
+  const fake = fakeFetch(200, { total: 0, sha256s: [], pages: 0 });
+  await createApi({ fetch: fake.send }).selectDocuments({ universe: "parsed", files: { all: true }, exclude_experiment: undefined, page: 2, per_page: 100 });
+  assert.deepEqual([fake.calls[0].url, JSON.parse(fake.calls[0].body)], ["/data/documents/select", { universe: "parsed", files: { all: true }, page: 2, per_page: 100 }]);
+});
+
+test("a 422 of the pipeline keeps its detail in the message", async () => {
+  const fake = fakeFetch(422, { detail: "files: `month` only goes with `year`" });
+  await assert.rejects(createApi({ fetch: fake.send }).startRun({}), (e) => e.status === 422 && e.message === "Error 422: files: `month` only goes with `year`");
+});

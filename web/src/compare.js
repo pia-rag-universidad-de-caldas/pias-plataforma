@@ -1,9 +1,12 @@
 // Pantalla del comparador (061): de 1 a 4 paneles (LLM + dónde busca + embeddings), una pregunta a todos y sus
-// respuestas lado a lado; el historial de comparaciones guardadas. La lógica está en panels.js.
+// respuestas lado a lado; el historial de comparaciones guardadas. La lógica está en panels.js. Desde la 063, dos
+// pestañas: «Comparar» y «Experimentos» (experiments.js: lanzar y seguir el pipeline `experimentos`); en pantalla ancha
+// Experimentos también se abre como columna al lado de los paneles.
 
 import { answerBody, fromAnswer } from "./answer.js";
 import { h, replace } from "./dom.js";
 import { attachmentProblems, toAttachment } from "./files.js";
+import { createExperiments } from "./experiments.js";
 import { dateTime } from "./format.js";
 import {
   MAX_PANELS,
@@ -25,7 +28,29 @@ import {
   removePanel,
   savePanels,
   updatePanel,
+  withTarget,
 } from "./panels.js";
+
+export const VIEW_KEY = "prueba-chunking.web.compare.view";
+const VIEWS = ["compare", "experiments", "both"];
+const WIDE = "(min-width: 1200px)"; // con menos, «al lado» se ve como «Comparar»
+
+function loadView(storage) {
+  try {
+    const saved = storage?.getItem(VIEW_KEY);
+    return VIEWS.includes(saved) ? saved : "compare";
+  } catch {
+    return "compare";
+  }
+}
+
+function saveView(view, storage) {
+  try {
+    storage?.setItem(VIEW_KEY, view);
+  } catch {
+    // sin almacenamiento: vale en esta pestaña
+  }
+}
 
 const NO_COMPARATOR = "Este servidor no tiene el comparador (feature 060: GET /consultas/targets da 404). Actualízalo para usar esta pantalla.";
 
@@ -45,6 +70,9 @@ export function createCompare(root, api, { onError, storage }) {
   let busy = false;
   let pending = [];
   let ticker = null;
+  let view = loadView(storage);
+  let shown = false;
+  const wide = globalThis.matchMedia?.(WIDE);
 
   const notice = h("div", { class: "compare-notice" });
   const grid = h("div", { class: "panel-grid" });
@@ -246,8 +274,55 @@ export function createCompare(root, api, { onError, storage }) {
     }
   });
 
+  const experimentsRoot = h("section", { class: "experiments-main" });
+  const experiments = createExperiments(experimentsRoot, api, { onError, storage, onCompare: useTarget, onFinished: () => loadChoices() });
+  const tabCompare = h("button", { type: "button", role: "tab", onclick: () => setView("compare") }, "Comparar");
+  const tabExperiments = h("button", { type: "button", role: "tab", onclick: () => setView("experiments") }, "Experimentos");
+  const tabBoth = h("button", { type: "button", class: "wide-only", title: "Experimentos en una columna al lado de los paneles", onclick: () => setView(view === "both" ? "compare" : "both") }, "⇆ Al lado");
+
+  function effective() {
+    return view === "both" && !wide?.matches ? "compare" : view;
+  }
+
+  function applyView() {
+    const now = effective();
+    for (const name of VIEWS) root.classList.toggle(`view-${name}`, now === name);
+    tabCompare.classList.toggle("active", now !== "experiments");
+    tabExperiments.classList.toggle("active", now !== "compare");
+    tabCompare.setAttribute("aria-selected", String(now !== "experiments"));
+    tabExperiments.setAttribute("aria-selected", String(now !== "compare"));
+    tabBoth.classList.toggle("active", view === "both");
+    if (shown && now !== "compare") experiments.show();
+    else experiments.hide();
+  }
+
+  function setView(next) {
+    view = next;
+    saveView(view, storage);
+    applyView();
+  }
+
+  wide?.addEventListener?.("change", applyView);
+
+  /** «Comparar con este» (063): recarga los destinos y pone ese en un panel. */
+  async function useTarget(target) {
+    await loadChoices();
+    if (!embeddingChoices(grouped, target.chunking).some((c) => c.value === target.embedding)) {
+      onError(new Error(`Consultas todavía no ofrece ese destino (${target.embedding}): GET /consultas/targets solo lista los experimentos de embeddings terminados y los modelos con vectores oficiales.`));
+      return;
+    }
+    const placed = withTarget(panels, target);
+    change(placed.panels.map((p, i) => (i === placed.index ? reconcile(p, llms, grouped) : p)), true);
+    if (effective() === "experiments") setView(wide?.matches ? "both" : "compare");
+    const card = grid.children[placed.index];
+    card?.classList.add("flash");
+    card?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    setTimeout(() => card?.classList.remove("flash"), 2000);
+  }
+
   replace(
     root,
+    h("div", { class: "compare-tabs", role: "tablist" }, tabCompare, tabExperiments, tabBoth),
     h("aside", { class: "sidebar" }, h("h2", { class: "side-title" }, "Comparaciones"), history),
     h(
       "section",
@@ -272,15 +347,23 @@ export function createCompare(root, api, { onError, storage }) {
       ),
       results,
     ),
+    experimentsRoot,
   );
   drawPanels();
   check();
+  applyView();
 
   return {
     show() {
+      shown = true;
+      applyView();
       if (busy) return;
       loadChoices();
       loadHistory();
+    },
+    hide() {
+      shown = false;
+      experiments.hide();
     },
   };
 }

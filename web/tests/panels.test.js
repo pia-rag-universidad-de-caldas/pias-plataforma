@@ -26,6 +26,7 @@ import {
   removePanel,
   savePanels,
   updatePanel,
+  withTarget,
 } from "../src/panels.js";
 
 const MINILM = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2";
@@ -221,4 +222,23 @@ test("savePanels says when the browser doesn't let it", () => {
     },
   };
   assert.equal(savePanels([panel()], storage), false);
+});
+
+// --- 063: «Comparar con este» ---
+
+test("withTarget adds a panel with that destination when there is room", () => {
+  const panels = [{ ...blankPanel(), label: "A", model: "m" }];
+  const placed = withTarget(panels, { chunking: "c1", embedding: "e1" });
+  assert.deepEqual([placed.index, placed.panels.length, placed.panels[1]], [1, 2, { ...blankPanel(), model: "m", chunking: "c1", embedding: "e1" }]);
+});
+
+test("withTarget reuses the panel that already searches there", () => {
+  const panels = [blankPanel(), { ...blankPanel(), chunking: "c1", embedding: "e1" }];
+  assert.deepEqual(withTarget(panels, { chunking: "c1", embedding: "e1" }), { panels, index: 1 });
+});
+
+test("withTarget with four panels changes the last one's destination", () => {
+  const panels = Array.from({ length: MAX_PANELS }, (_, i) => ({ ...blankPanel(), label: `P${i}` }));
+  const placed = withTarget(panels, { chunking: OFFICIAL, embedding: "BAAI/bge-m3" });
+  assert.deepEqual([placed.index, placed.panels.length, placed.panels[3].label, placed.panels[3].embedding], [3, 4, "P3", "BAAI/bge-m3"]);
 });

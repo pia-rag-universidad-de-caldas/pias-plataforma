@@ -91,6 +91,22 @@ export function createApi({ base = "", token = "", fetch: send = globalThis.fetc
     /** Ingesta, parseo, chunking y embeddings de lo nuevo (049: subir no ingesta). */
     startProduction: () => request("POST", "/pipeline/runs", { json: { template: "produccion", scope: "new" } }),
     run: (id) => request("GET", `/pipeline/runs/${enc(id)}`),
+    /** Las corridas del pipeline, la más nueva primero (063 filtra las de `experimentos`). */
+    runs: () => request("GET", "/pipeline/runs"),
+    /** body: {template, name?, files, params, simulate?} tal cual (062): con simulate responde 200 con `plan`. */
+    startRun: (body) => request("POST", "/pipeline/runs", { json: body }),
+    resumeRun: (id) => request("POST", `/pipeline/runs/${enc(id)}/resume`),
+    cancelRun: (id) => request("POST", `/pipeline/runs/${enc(id)}/cancel`),
+    /** Los modelos de vectores con su dimensión, límites y presupuestos de chunk (062). */
+    embeddingModels: () => request("GET", "/embeddings/models"),
+    /** Los experimentos de embeddings de un experimento de chunking (059), el más nuevo primero. */
+    embeddingsExperiments: (chunking) => request("GET", `/embeddings/experiments?chunking_experiment=${enc(chunking)}`),
+    embeddingsExperiment: (id) => request("GET", `/embeddings/experiments/${enc(id)}`),
+    embeddingsRun: (id) => request("GET", `/embeddings/runs/${enc(id)}`),
+    chunkingExperiments: () => request("GET", "/chunking/experiments"),
+    chunkingExperiment: (id) => request("GET", `/chunking/experiments/${enc(id)}`),
+    /** body: {universe: parsed|chunked, files, exclude_experiment?, page?, per_page?} → {total, sha256s, pages} (062). */
+    selectDocuments: (body) => request("POST", "/data/documents/select", { json: compact(body) }),
     processes: () => request("GET", "/processes"),
     /**
      * Sigue /processes/ws: llama a onBoard con cada tablero. Si el socket no abre o se cae (otro origen, 051), sondea

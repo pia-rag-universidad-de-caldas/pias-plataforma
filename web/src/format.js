@@ -114,6 +114,7 @@ const RUN_STATES = {
   waiting: "Esperando",
   done: "Terminada",
   finished: "Terminado",
+  partial: "Parcial",
   failed: "Falló",
   cancelled: "Cancelada",
   interrupted: "Interrumpida",

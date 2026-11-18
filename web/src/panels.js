@@ -54,6 +54,21 @@ export function updatePanel(panels, index, field, value) {
   });
 }
 
+/**
+ * Un destino ({chunking, embedding}) en un panel (063, «Comparar con este»): si un panel ya busca ahí, ese; si hay
+ * lugar, uno nuevo al final (copia del último, sin etiqueta); si no, el último cambia de destino. {panels, index}.
+ */
+export function withTarget(panels, target) {
+  const same = panels.findIndex((p) => p.chunking === target.chunking && p.embedding === target.embedding);
+  if (same >= 0) return { panels, index: same };
+  if (panels.length < MAX_PANELS) {
+    const last = panels.at(-1) ?? blankPanel();
+    return { panels: [...panels, { ...last, label: "", chunking: target.chunking, embedding: target.embedding }], index: panels.length };
+  }
+  const index = panels.length - 1;
+  return { panels: panels.map((p, i) => (i === index ? { ...p, chunking: target.chunking, embedding: target.embedding } : p)), index };
+}
+
 /** Los LLM que se pueden elegir: los admitidos ya descargados, el de por defecto primero. */
 export function llmChoices(models) {
   const admitted = (models?.admitted ?? []).filter((m) => m.installed);

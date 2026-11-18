@@ -4,6 +4,8 @@ export const ENDED_RUN = new Set(["done", "failed", "cancelled", "interrupted"])
 const ALIVE_PROCESS = new Set(["queued", "running", "waiting"]);
 
 const STAGE_NAMES = {
+  seleccionar: "Selección",
+  esperar_chunking: "Espera del chunking",
   ingestar: "Ingesta",
   parsear: "Parseo",
   chunkear: "Chunking",

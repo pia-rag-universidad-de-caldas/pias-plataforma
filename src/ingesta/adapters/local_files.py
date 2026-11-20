@@ -170,21 +170,27 @@ class LocalFileAdapter(FileAdapter):
         final = self._path(target)
         partial = final.with_name(f".{final.name}{PARTIAL_SUFFIX}")  # hidden: Discovery skips it
         digest = hashlib.sha256()
+        created = False
         try:
             with partial.open("xb") as out:  # "x": another upload writing the same name fails instead of mixing
-                try:
-                    for block in chunks:
-                        digest.update(block)
-                        out.write(block)
-                except BaseException:
-                    partial.unlink(missing_ok=True)
-                    raise
-            try:
-                os.link(partial, final)  # unlike a rename, fails if `target` exists: never overwrites
-            finally:
+                created = True
+                for block in chunks:
+                    digest.update(block)
+                    out.write(block)
+            os.link(partial, final)  # unlike a rename, fails if `target` exists: never overwrites
+        except BaseException as e:
+            # Close the file before unlinking: Windows refuses to remove an open file. Only remove the partial
+            # created by this writer; if "xb" found another upload's partial, it belongs to that upload.
+            if created:
                 partial.unlink(missing_ok=True)
-        except OSError as e:
-            raise FileError(str(e)) from e
+            if isinstance(e, OSError):
+                raise FileError(str(e)) from e
+            raise
+        else:
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError as e:
+                raise FileError(str(e)) from e
         return digest.hexdigest()
 
     def move(self, path: str, target: str) -> None:

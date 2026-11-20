@@ -15,7 +15,7 @@ from collections.abc import Iterator, Mapping
 import httpx
 
 from pipeline.config import EMBEDDINGS_EXPERIMENT_LABEL, GRAPH_PAGE_SIZE
-from pipeline.models import PipelineRun, RejectedError, RunStore, Template, UnavailableError
+from pipeline.models import PipelineRun, RejectedError, RunStatus, RunStore, Template, UnavailableError
 
 from .http import BaseHttpClient, Json, errors, segment
 from .mappers import (
@@ -91,6 +91,31 @@ class GraphRunStore(BaseHttpClient, RunStore):
 
     def runs(self) -> list[PipelineRun]:
         return [run_from(id, properties) for id, properties in self._nodes(RUN)]
+
+    def runs_by_status(self, status: RunStatus, actor: str | None = None) -> list[PipelineRun]:
+        """Read an indexed status page, instead of paging through the complete run history."""
+        page, pages = 1, 1
+        found: list[PipelineRun] = []
+        while page <= pages:
+            params: list[tuple[str, str | int]] = [
+                ("status", status.value),
+                ("page", page),
+                ("per_page", GRAPH_PAGE_SIZE),
+            ]
+            if actor is not None:
+                params.append(("actor", actor))
+            body = self._object(self._get("/pipeline/runs", tuple(params)), f"page of {status} pipeline runs")
+            try:
+                pages = int(body["pages"])
+                nodes = list(body["nodes"])
+            except (KeyError, TypeError, ValueError) as e:
+                raise UnavailableError(f"data answered pipeline runs by status without nodes/pages: {e}") from e
+            for node in nodes:
+                id = str(node["id"])
+                properties = self._object(node.get("properties") or {}, f"properties of pipeline run {id}")
+                found.append(run_from(id, properties))
+            page += 1
+        return found
 
     def run(self, id: str) -> PipelineRun | None:
         properties = self._node(RUN, id)

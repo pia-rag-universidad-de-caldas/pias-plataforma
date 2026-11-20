@@ -22,6 +22,14 @@ def test_an_existing_file_is_never_overwritten(tmp_path: Path) -> None:
     assert (tmp_path / "a.pdf").read_bytes() == b"old" and sorted(p.name for p in tmp_path.iterdir()) == ["a.pdf"]
 
 
+def test_a_writer_does_not_remove_another_uploads_partial_file(tmp_path: Path) -> None:
+    partial = tmp_path / ".a.pdf.parcial"
+    partial.write_bytes(b"owned by another upload")
+    with pytest.raises(FileError):
+        LocalFileAdapter(str(tmp_path)).write_new("a.pdf", [b"new"])
+    assert partial.read_bytes() == b"owned by another upload"
+
+
 def test_while_it_writes_only_a_hidden_name_exists(tmp_path: Path) -> None:
     seen: list[str] = []
 

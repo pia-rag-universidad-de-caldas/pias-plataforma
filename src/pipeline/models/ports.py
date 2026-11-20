@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from .concepts import Actor, JsonObject, JsonValue, Stage, StageKind, Template
 from .requests import Selection
-from .results import PipelineRun
+from .results import PipelineRun, RunStatus
 
 
 class PipelineError(Exception):
@@ -171,6 +171,18 @@ class RunStore(ABC):
 
     @abstractmethod
     def runs(self) -> list[PipelineRun]: ...
+
+    def runs_by_status(self, status: RunStatus, actor: str | None = None) -> list[PipelineRun]:
+        """Runs in one state, optionally for a waiting actor; stores may use an indexed query."""
+        return [
+            run
+            for run in self.runs()
+            if run.status == status and (actor is None or (run.waiting and run.waiting.actor == actor))
+        ]
+
+    def waiting_runs(self, actor: str | None = None) -> list[PipelineRun]:
+        """Waiting runs for an actor. Stores can override this with an indexed graph query."""
+        return self.runs_by_status(RunStatus.WAITING, actor)
 
     @abstractmethod
     def run(self, id: str) -> PipelineRun | None: ...

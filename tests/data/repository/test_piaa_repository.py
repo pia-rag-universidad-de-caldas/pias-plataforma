@@ -66,8 +66,9 @@ class Recording(GraphAdapter):
 def test_there_is_one_constraint_per_label() -> None:
     graph = Recording()
     PiaaRepository(graph).ensure_constraints()
-    assert len(graph.writes) == len(Label)
+    assert len(graph.writes) == len(Label) + 1
     assert "piaa_id_PIAA" in " ".join(c for c, _ in graph.writes)
+    assert "CREATE INDEX piaa_pipeline_run_status_actor" in graph.writes[-1][0]
 
 
 def test_count_nodes_reads_the_total() -> None:
@@ -83,6 +84,22 @@ def test_nodes_pass_the_page_as_parameters() -> None:
     graph = Recording([{"id": "a", "properties": {"id": "a", "x": 1}}])
     assert PiaaRepository(graph).nodes(Label.PIAA, 10, 5) == [Node(Label.PIAA, "a", {"x": 1})]
     assert graph.reads[0][1] == {"skip": 10, "limit": 5}
+
+
+def test_waiting_pipeline_runs_filter_by_status_and_actor() -> None:
+    graph = Recording(
+        [{"total": 1}],
+        [{"id": "r1", "properties": {"id": "r1", "estado": "waiting", "actor": "lab"}}],
+    )
+    repository = PiaaRepository(graph)
+
+    assert repository.count_pipeline_runs("waiting", "lab") == 1
+    assert repository.pipeline_runs("waiting", "lab", 20, 10) == [
+        Node(Label.PIPE_CORRIDA, "r1", {"estado": "waiting", "actor": "lab"})
+    ]
+    assert graph.reads[0][1] == {"status": "waiting", "actor": "lab"}
+    assert graph.reads[1][1] == {"status": "waiting", "actor": "lab", "skip": 20, "limit": 10}
+    assert "n.estado = $status AND n.actor = $actor" in graph.reads[1][0]
 
 
 def test_nodes_can_leave_out_some_properties() -> None:

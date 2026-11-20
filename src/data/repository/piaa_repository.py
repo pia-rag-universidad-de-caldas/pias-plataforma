@@ -18,6 +18,7 @@ from data.models import (
     Label,
     Node,
     NodeRef,
+    Parameters,
     Properties,
     PropertyValue,
     Relationship,
@@ -104,6 +105,9 @@ class PiaaRepository:
             self._graph.write(
                 "CREATE CONSTRAINT " + constraint + " IF NOT EXISTS FOR (n:" + _name(label) + ") REQUIRE n.id IS UNIQUE"
             )
+        self._graph.write(
+            "CREATE INDEX piaa_pipeline_run_status_actor IF NOT EXISTS FOR (n:PIPE_CORRIDA) ON (n.estado, n.actor)"
+        )
 
     # Nodes
 
@@ -122,6 +126,29 @@ class PiaaRepository:
             {"skip": skip, "limit": limit} | ({"omit": list(omit)} if omit else {}),
         )
         return [_node(label, row) for row in rows]
+
+    def count_pipeline_runs(self, status: str, actor: str | None = None) -> int:
+        """Count pipeline runs by indexed status, optionally for one actor (the review inbox)."""
+        where = "n.estado = $status" + (" AND n.actor = $actor" if actor is not None else "")
+        parameters: Parameters = {"status": status} | ({"actor": actor} if actor is not None else {})
+        rows = self._graph.read("MATCH (n:PIPE_CORRIDA) WHERE " + where + " RETURN count(n) AS total", parameters)
+        return _integer(rows[0]["total"])
+
+    def pipeline_runs(self, status: str, actor: str | None, skip: int, limit: int) -> list[Node]:
+        """Read one page of pipeline runs by indexed status, optionally for one actor."""
+        where = "n.estado = $status" + (" AND n.actor = $actor" if actor is not None else "")
+        parameters: dict[str, GraphValue] = {"status": status, "skip": skip, "limit": limit}
+        if actor is not None:
+            parameters["actor"] = actor
+        rows = self._graph.read(
+            "MATCH (n:PIPE_CORRIDA) WHERE "
+            + where
+            + " RETURN "
+            + _NODE
+            + " ORDER BY n.creado_en, n.id SKIP $skip LIMIT $limit",
+            parameters,
+        )
+        return [_node(Label.PIPE_CORRIDA, row) for row in rows]
 
     def node(self, label: Label, id: str, omit: Sequence[str] = ()) -> Node | None:
         rows = self._graph.read(

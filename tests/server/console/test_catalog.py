@@ -66,7 +66,7 @@ def test_every_operation_is_in_one_resource_with_a_spanish_name(operations: Cata
                 curated = (each.name, action.operation.method, action.operation.path)
                 assert curated in texts.ACTIONS, curated
     data = [r.segment for r in group(operations["data"])]
-    assert data == ["health", "schema", "nodes", "relationships", "batch", "progress", "vectors"]
+    assert data == ["health", "schema", "nodes", "relationships", "batch", "progress", "vectors", "pipeline"]
 
 
 def test_effect_says_whether_it_writes(operations: Catalog, find: Find) -> None:

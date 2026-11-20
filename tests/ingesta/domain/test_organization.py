@@ -108,7 +108,7 @@ def run(
 
 
 def files(root: Path) -> list[str]:
-    return sorted(str(p.relative_to(root)) for p in root.rglob("*.pdf"))
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*.pdf"))
 
 
 def test_a_failed_copy_doesnt_stop_the_run_nor_leave_anything(folders: tuple[Path, Path]) -> None:

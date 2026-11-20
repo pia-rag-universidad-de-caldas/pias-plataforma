@@ -6,7 +6,7 @@ from pipeline.api.dependencies import Actors, CallbackHosts, Runner, Store
 from pipeline.api.executor import item_json
 from pipeline.api.schemas import ActorBody, ActorView
 from pipeline.domain.callbacks import url_problem
-from pipeline.models import Actor, InvalidRequest, JsonObject, RunStatus
+from pipeline.models import Actor, InvalidRequest, JsonObject
 
 router = APIRouter(tags=["actors"])
 
@@ -14,9 +14,10 @@ router = APIRouter(tags=["actors"])
 @router.get("/inbox")
 def inbox(store: Store, runner: Runner, actor: str | None = None) -> list[JsonObject]:
     """The stages waiting for `actor` (every actor if not given), oldest first: run, stage, iteration, the
-    experiment to look at in chunking, the batch, the artifacts and the route to answer to."""
-    items = [runner.inbox_item(r) for r in store.runs() if r.status == RunStatus.WAITING]
-    found = [i for i in items if i is not None and (actor is None or i.actor == actor)]
+    experiment to look at in chunking, the batch, the artifacts and the route to answer to. The store reads only
+    waiting runs, using Neo4j's status index instead of scanning the full history."""
+    items = [runner.inbox_item(r) for r in store.waiting_runs(actor)]
+    found = [i for i in items if i is not None]
     return [item_json(i) for i in sorted(found, key=lambda i: i.since)]
 
 

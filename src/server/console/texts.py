@@ -80,6 +80,10 @@ RESOURCES: dict[tuple[str, str], Text] = {
     ("data", "progress"): Text(
         "avance", "Cuántos archivos están parseados y cuántos documentos chunkeados; cuáles faltan."
     ),
+    ("data", "pipeline"): Text(
+        "corridas del pipeline",
+        "Corridas filtradas por estado y actor para la bandeja de revisión.",
+    ),
     ("data", "vectors"): Text("vectores", "Los índices vectoriales que pide embeddings y la búsqueda por similitud."),
     ("chunking", "health"): Text("estado", "Si docling-core está instalado y si data responde."),
     ("chunking", "experiments"): Text(
@@ -154,6 +158,10 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "secciones, sin guardar nada: no entra al corpus (eso es la 049). De un PDF, solo sus primeras páginas.",
     ),
     # data
+    ("data", "GET", "/pipeline/runs"): Text(
+        "listar corridas por estado",
+        "Filtra las corridas del pipeline por estado y, opcionalmente, actor.",
+    ),
     ("data", "GET", "/health"): Text("ver estado", "Si Neo4j responde."),
     ("data", "GET", "/schema"): Text("ver esquema", "Las etiquetas y las relaciones permitidas."),
     ("data", "GET", "/nodes/{label}"): Text("listar nodos", "Los nodos de una etiqueta, ordenados por id."),

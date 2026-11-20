@@ -70,7 +70,12 @@ def start_run(store: Store, runner: Runner, new: NewRun, response: Response) -> 
 @router.get("")
 def list_runs(store: Store, runner: Runner, status: RunStatus | None = None) -> list[RunSummary]:
     """Newest first; `?status=waiting` (or any other) filters."""
-    runs = sorted(store.runs(), key=lambda r: r.created, reverse=True)
+    if status == RunStatus.INTERRUPTED:
+        # Interrupted is derived at read time from queued/running runs this server isn't processing.
+        found = store.runs_by_status(RunStatus.QUEUED) + store.runs_by_status(RunStatus.RUNNING)
+    else:
+        found = store.runs() if status is None else store.runs_by_status(status)
+    runs = sorted(found, key=lambda r: r.created, reverse=True)
     summaries = [run_summary(r, runner.status(r)) for r in runs]
     return [s for s in summaries if status is None or s.status == status.value]
 

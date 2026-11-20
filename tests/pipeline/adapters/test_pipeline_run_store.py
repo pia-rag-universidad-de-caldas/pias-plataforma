@@ -17,6 +17,7 @@ from pipeline.models import (
     DecisionKind,
     JsonObject,
     RunRequest,
+    RunStatus,
     Selection,
 )
 
@@ -95,3 +96,16 @@ def test_the_iteration_keeps_its_llm_and_what_it_reuses() -> None:
     assert json.loads(str(second["config_llm"])) == {"model": "qwen", "temperature": 0.9}
     assert second["reutiliza"] == 1 and second["experimentos"] == ["c1"]
     assert store.run("r1") == run
+
+
+def test_runs_by_status_use_the_indexed_data_route_and_actor_filter() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/data/pipeline/runs"
+        assert request.url.params["status"] == "waiting"
+        assert request.url.params["actor"] == "lab"
+        assert request.url.params["page"] == "1"
+        return httpx.Response(200, json={"page": 1, "per_page": 500, "total": 0, "pages": 0, "nodes": []})
+
+    store = GraphRunStore(_client(handler), "/data")
+
+    assert store.runs_by_status(RunStatus.WAITING, "lab") == []

@@ -87,7 +87,11 @@ def test_without_a_server_it_says_how_to_start_one() -> None:
 
 
 def test_ask_is_a_command_of_the_cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def no_server(*_args: object, **_kwargs: object) -> None:
+        raise httpx.ConnectError("refused")
+
     monkeypatch.setattr("sys.argv", ["prueba-chunking", "ask", "hola", "--url", "http://127.0.0.1:1", "--timeout", "2"])
+    monkeypatch.setattr("server.ask.httpx.Client", no_server)
     assert main() == NO_SERVER and "No hay un servidor" in capsys.readouterr().err
 
 

@@ -20,10 +20,11 @@ def test_dimensions_out_of_range_are_a_problem(dimensions: int) -> None:
     assert index_problems("vec_x", Label.FRAGMENTOS, dimensions, "embedding_x_3") != []
 
 
-def test_only_chunks_have_vectors() -> None:
+def test_only_chunks_and_images_have_vectors() -> None:
     assert index_problems("vec_x", Label.JSON, 3, "embedding_x_3") == [
-        "only these labels have vectors: FRAGMENTOS or EXP_EMBED"
+        "only these labels have vectors: FRAGMENTOS or EXP_EMBED or IMAGEN"
     ]
+    assert index_problems("vec_x", Label.IMAGEN, 3, "embedding_x_3") == []  # feature 064
 
 
 @pytest.mark.parametrize("property", ["embedding", "embedding_", "embedding_X", "embedding_x`) DETACH", "vec_x"])

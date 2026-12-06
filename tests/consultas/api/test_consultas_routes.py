@@ -177,4 +177,5 @@ def test_the_configured_k_is_the_one_searched(client: TestClient, fake: FakeModu
 
 def test_health_says_which_module_does_not_answer(client: TestClient) -> None:
     found = client.get("/health").json()  # nothing listens at http://server
-    assert (found["status"], found["llm"], found["data"], found["parsing"]) == ("degraded",) + ("unavailable",) * 3
+    states = (found["status"], found["llm"], found["data"], found["parsing"], found["imagenes"])
+    assert states == ("degraded",) + ("unavailable",) * 4

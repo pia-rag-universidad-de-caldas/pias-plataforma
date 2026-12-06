@@ -1,7 +1,7 @@
 """The modules consultas calls, in memory behind an httpx.MockTransport: embeddings (/vectors, /experiments/{id}),
 llm (/chat, /models, /config), data (search, batch, nodes, relationships) and parsing (/preview, for the attached
 documents); feature 060: embeddings' /models, /config and /experiments, data's /progress/embeddings and the EXPERIMENTO
-nodes chunking left (consultas never calls chunking)."""
+nodes chunking left (consultas never calls chunking); feature 064: imagenes' /vectors and data's /images routes."""
 
 import json
 from dataclasses import dataclass, field
@@ -16,6 +16,7 @@ type NodeId = tuple[str, str]
 type LinkId = tuple[str, str, str, str, str]  # type, source label, source id, target label, target id
 
 INDEX, EXPERIMENT_INDEX = "vec_fragmentos_m_2", "vec_exp_chunk_m_2"
+PICTURE_INDEX = "vec_imagen_s_2"  # the pictures' index imagenes answers (feature 064)
 DESCRIPTION = "Una tabla con los porcentajes de la evaluación."  # what the fake vision model sees in any image
 PREVIEW: Row = {
     "name": "plan.pdf",
@@ -59,6 +60,32 @@ def hit(id: str, score: float) -> Row:
     }
 
 
+def picture(
+    id: str,
+    score: float | None = 0.5,
+    courses: tuple[str, ...] = ("BIOLOGIA_CELULAR",),
+    sha256s: tuple[str, ...] = ("b" * 64,),
+    description: str | None = None,
+) -> Row:
+    """A picture as data's POST /images/search answers it (feature 064)."""
+    return {
+        "id": id,
+        "score": score,
+        "name": f"{id}.png",
+        "file": f"{courses[0] if courses else 'X'}/{id}.png",
+        "mime": "image/png",
+        "description": description if description is not None else f"la imagen {id}",
+        "courses": list(courses),
+        "course_names": [c.replace("_", " ") for c in courses],
+        "sha256s": list(sha256s),
+    }
+
+
+def _documents(row: Row) -> set[str]:
+    found = row.get("sha256s")
+    return {str(s) for s in found} if isinstance(found, list) else set()
+
+
 @dataclass
 class FakeModules:
     hits: list[Row] = field(default_factory=list)  # what data's search answers
@@ -85,6 +112,9 @@ class FakeModules:
     refused_models: set[str] = field(default_factory=set)  # POST /embeddings/vectors with them: 422
     coverage: dict[str, tuple[int, int]] = field(default_factory=dict)  # vector property → (done, total)
     failing_llm_models: set[str] = field(default_factory=set)  # POST /llm/chat with them: 503 (not downloaded)
+    # Feature 064
+    pictures: list[Row] = field(default_factory=list)  # data's pictures: /images/search and /images/by-documents
+    unreadable_images: bool = False  # POST /imagenes/vectors with images: 422
 
     # data
 
@@ -132,6 +162,20 @@ class FakeModules:
         if request.method == "GET" and parts == ["progress", "embeddings"]:
             done, total = self.coverage.get(request.url.params["property"], (0, 10))
             return httpx.Response(200, json={"total": total, "done": done, "missing": total - done, "page": 1})
+        if request.method == "POST" and parts == ["images", "search"]:
+            if body["index"] != PICTURE_INDEX:
+                return httpx.Response(404, json={"detail": "no index"})
+            wanted = set(body["sha256s"]) if body.get("sha256s") is not None else None
+            found = [p for p in self.pictures if wanted is None or wanted & _documents(p)]
+            return httpx.Response(200, json=found[: body["k"]])
+        if request.method == "POST" and parts == ["images", "by-documents"]:
+            wanted = set(body["sha256s"])
+            found = [
+                {**p, "score": None, "sha256s": sorted(_documents(p) & wanted)}
+                for p in self.pictures
+                if wanted & _documents(p)
+            ]
+            return httpx.Response(200, json=found[: body["k"]])
         if request.method == "POST" and parts == ["documents", "search"]:
             return httpx.Response(200, json=self.courses[: body["k"]])
         if request.method == "POST" and parts == ["batch"]:
@@ -202,6 +246,25 @@ class FakeModules:
             return httpx.Response(200, json={"model": self.active_model, "temperature": 0.2})
         return httpx.Response(404, json={"detail": "Not Found"})
 
+    def _imagenes(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
+        if request.method == "POST" and parts == ["vectors"]:
+            body = json.loads(request.content)
+            if body.get("images") is not None and self.unreadable_images:
+                return httpx.Response(422, json={"detail": "cannot identify image file"})
+            sent = body.get("images") if body.get("images") is not None else body["texts"]
+            vectors = [[0.0, 1.0] for _ in sent]
+            return httpx.Response(
+                200,
+                json={
+                    "model": "siglip",
+                    "dimensions": 2,
+                    "index": PICTURE_INDEX,
+                    "property": "embedding_s_2",
+                    "vectors": vectors,
+                },
+            )
+        return httpx.Response(404, json={"detail": "Not Found"})
+
     def _parsing(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
         if request.method == "POST" and parts == ["preview"]:
             if self.preview_status != 200:
@@ -221,6 +284,7 @@ class FakeModules:
             "embeddings": self._embeddings,
             "llm": self._llm,
             "parsing": self._parsing,
+            "imagenes": self._imagenes,
         }
         if service not in handlers:
             return httpx.Response(404, json={"detail": "Not Found"})

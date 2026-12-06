@@ -145,3 +145,17 @@ DESCRIBE_PROMPT = (
     "Describe en español, en un párrafo, el contenido de esta imagen: el texto que se lea en ella, los temas, las "
     "tablas o los diagramas. Solo la descripción, sin comentarios."
 )
+
+# The pictures of the courses (feature 064): imagenes puts texts and images in the same space of vectors (SigLIP 2)
+# and data keeps them, each one illustrating its courses. `direct` searches in that space; `bridge`, through the text.
+IMAGE_K = 6  # pictures a search gives if no other number is asked for
+MAX_IMAGE_K = 50
+MAX_IMAGE_BYTES = 8 * 1024 * 1024  # of the image that asks (imagenes' MAX_IMAGE_BYTES)
+IMAGE_NEIGHBOURS = 5  # corpus pictures closest to an asked image: the courses its answer searches are theirs
+BRIDGE_CHUNKS = 20  # chunks the bridge reads: the courses of their documents are those whose pictures it gives
+DESCRIPTION_CUT = 200  # characters of a neighbour's description that go into the question (direct)
+# What is asked of an image when nothing else is.
+IMAGE_QUESTION = "¿Qué dicen los documentos oficiales de lo que muestra esta imagen?"
+# What `direct` adds to the question of an image: the LLM doesn't see it, only what the corpus pictures like it show.
+SIMILAR_TO = "La imagen se parece a: {images}."
+BRIDGE_IMAGES = 100  # pictures of the courses of those documents read to order them (data gives 100 at most)

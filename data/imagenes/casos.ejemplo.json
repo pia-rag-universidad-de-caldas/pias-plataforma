@@ -1,0 +1,106 @@
+{
+  "nota": "Plantilla de casos de prueba-chunking evaluate-images. Cada caso es un texto (text) o una imagen (image: su ruta, relativa a este archivo; ponla FUERA de las carpetas de materias, p. ej. ../imagenes_consulta/foto.jpg, para que no se cargue al corpus) y las materias cuyas imágenes son correctas (expected: su nombre o su carpeta). Copia este archivo a casos.json y ajústalo a las imágenes que pusiste.",
+  "k": 5,
+  "cases": [
+    {
+      "text": "ciclo de Krebs",
+      "expected": [
+        "BIOQUIMICA"
+      ]
+    },
+    {
+      "text": "electrocardiograma",
+      "expected": [
+        "CARDIOLOGIA"
+      ]
+    },
+    {
+      "text": "glándula tiroides",
+      "expected": [
+        "ENDOCRINOLOGIA"
+      ]
+    },
+    {
+      "text": "aparato digestivo",
+      "expected": [
+        "GASTROENTEROLOGIA",
+        "FISIOLOGIA"
+      ]
+    },
+    {
+      "text": "articulación inflamada por artritis",
+      "expected": [
+        "REUMATOLOGIA"
+      ]
+    },
+    {
+      "text": "riñón y vías urinarias",
+      "expected": [
+        "UROLOGIA"
+      ]
+    },
+    {
+      "text": "cráneo de homínido",
+      "expected": [
+        "ANTROPOLOGIA_BIOLOGICA",
+        "TEORIA_EVOLUCIONISTA"
+      ]
+    },
+    {
+      "text": "estación total y nivel topográfico",
+      "expected": [
+        "TOPOGRAFIA"
+      ]
+    },
+    {
+      "text": "sismograma de un terremoto",
+      "expected": [
+        "GEOFISICA"
+      ]
+    },
+    {
+      "text": "cromatógrafo de laboratorio",
+      "expected": [
+        "ANALISIS_INSTRUMENTAL",
+        "QUIMICA_ANALITICA"
+      ]
+    },
+    {
+      "text": "diagrama de fases",
+      "expected": [
+        "FISICOQUIMICA",
+        "TERMODINAMICA"
+      ]
+    },
+    {
+      "text": "multiplicación de matrices",
+      "expected": [
+        "ALGEBRA_LINEAL"
+      ]
+    },
+    {
+      "text": "histograma con distribución normal",
+      "expected": [
+        "ESTADISTICA"
+      ]
+    },
+    {
+      "text": "partido de baloncesto",
+      "expected": [
+        "DEPORTE_I"
+      ]
+    },
+    {
+      "text": "partitura con notas musicales",
+      "expected": [
+        "APRECIACION_MUSICAL"
+      ]
+    },
+    {
+      "text": "erosión del suelo en una ladera",
+      "expected": [
+        "USO_MANEJO_Y_CONSERVACION_DE_SUELOS"
+      ]
+    }
+  ]
+}

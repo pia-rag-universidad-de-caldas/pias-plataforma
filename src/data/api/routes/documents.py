@@ -1,5 +1,6 @@
 """POST /documents/search (feature 057): the chunked documents whose course matches the words of a text; POST
-/documents/select (feature 062): the documents of a universe (parsed or chunked) that follow a selection. Read only.
+/documents/select (feature 062): the documents of a universe (parsed or chunked) that follow a selection; GET
+/documents/courses (feature 064): the course of every PIAA document. Read only.
 
 consultas asks the first with the question, to search only the chunks of the course the question names; the pipeline
 asks the second which documents it hands to chunking and embeddings (data chooses nothing: it answers)."""
@@ -11,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from data.api.dependencies import Graph
 from data.api.schemas import (
     NEO4J_DOWN,
+    CourseRow,
     DocumentHit,
     DocumentSearch,
     DocumentSelect,
@@ -63,6 +65,17 @@ def search(documents: Documents, body: DocumentSearch) -> list[DocumentHit]:
     if len(body.text) > MAX_TEXT:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"text can't have more than {MAX_TEXT} characters")
     return [_hit(row) for row in documents.search(body.text, body.k)]
+
+
+@router.get("/courses", responses={503: error(NEO4J_DOWN)})
+def courses(documents: Documents) -> list[CourseRow]:
+    """The course (`actividad`, as embeddings read it from the header) of every PIAA document that has one, with its
+    PIAA and its JSON, ordered by name: one row per document. The names come as they were read (BIOQUÍMICA and
+    BIOQUIMICA are two names): whoever groups them decides what a course is (imagenes, feature 064)."""
+    return [
+        CourseRow(str(row["name"]), _text(row, "activity_code"), str(row["piaa"]), str(row["sha256"]))
+        for row in documents.courses()
+    ]
 
 
 def _selection(files: FileSelection) -> Selection:

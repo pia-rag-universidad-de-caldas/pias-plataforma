@@ -11,8 +11,8 @@ def error(code: int, description: str) -> Responses:
 
 DOWN = error(
     503,
-    "embeddings, llm, data, parsing or chunking (or what is behind them) is not answering, or no vision model is"
-    " downloaded for an image: the message says which",
+    "embeddings, llm, data, parsing, chunking or imagenes (or what is behind them) is not answering, or no vision"
+    " model is downloaded for an image: the message says which",
 )
 INVALID = error(422, "an unknown key, a value out of range, or what llm or embeddings doesn't admit")
 REFUSED = error(502, "data refused what was sent")

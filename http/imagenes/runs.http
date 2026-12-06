@@ -1,0 +1,33 @@
+# imagenes · corridas (feature 064): sincronizan las carpetas con data. Lo nuevo se embebe (IMAGEN con su vector,
+# ILUSTRA a su materia y la PERTENECE de esa materia a sus PIAA), lo que no cambió se salta y lo que se quitó de la
+# carpeta se borra del grafo. Una imagen dañada falla sola; sin modelo o sin data la corrida se corta.
+
+@base = http://127.0.0.1:8000/imagenes
+
+### runs · simular: qué embebería y qué borraría (no calcula ni escribe nada)
+POST {{base}}/runs
+Content-Type: application/json
+
+{"simulate": true}
+
+### runs · lanzar (202): la primera vez descarga el modelo a .cache/imagenes
+# @name run
+POST {{base}}/runs
+Content-Type: application/json
+
+{}
+
+### runs · seguirla
+GET {{base}}/runs/{{run.response.body.$.id}}
+
+### runs · volver a embeber todo (otro modelo, otra versión de las descripciones...)
+POST {{base}}/runs
+Content-Type: application/json
+
+{"force": true}
+
+### runs · listar (también las de antes de reiniciar)
+GET {{base}}/runs
+
+### runs · cancelar: se detiene al terminar el lote en curso
+POST {{base}}/runs/{{run.response.body.$.id}}/cancel

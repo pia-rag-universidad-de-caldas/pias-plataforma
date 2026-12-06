@@ -1,14 +1,16 @@
 # Cómo funciona la API
 
-Un solo servidor HTTP (FastAPI + uvicorn) sirve los ocho módulos, cada uno bajo su prefijo. Los módulos también usan
+Un solo servidor HTTP (FastAPI + uvicorn) sirve los nueve módulos, cada uno bajo su prefijo. Los módulos también usan
 esta API para hablar entre ellos: no se importan.
 
 ```bash
 NEO4J_PASSWORD=... uv run prueba-chunking serve      # http://127.0.0.1:8000
 # opciones: --host --port --base --ingest --memory --db --neo4j-url --neo4j-user --neo4j-database
-#           --ollama-url (o OLLAMA_URL; por defecto http://127.0.0.1:11434)
+#           --ollama-url (o OLLAMA_URL; por defecto http://127.0.0.1:11434) --images (por defecto data/imagenes)
 #           --allowed-host (repetible) --max-body-bytes --log-level
 uv run prueba-chunking ask "pregunta"                # POST /consultas/ask de un servidor que ya corre (--attach ARCHIVO: adjuntos)
+uv run prueba-chunking images "texto" | --image FOTO [--ask] [--strategy direct|bridge]   # 064: consultas con imágenes
+uv run prueba-chunking evaluate-images casos.json    # 064: Recall@k y MRR de direct y bridge
 NEO4J_PASSWORD=... uv run prueba-chunking migrate-vectors [--simulate]   # 055: una vez, con el servidor parado
 NEO4J_PASSWORD=... uv run prueba-chunking migrate-experiments [--simulate]   # 055 b: una vez, con el servidor parado
 ```
@@ -27,9 +29,10 @@ NEO4J_PASSWORD=... uv run prueba-chunking migrate-experiments [--simulate]   # 0
               │  ├─ mount /parsing    → Docling (extra parse)          │──┤  solo llaman a /data
               │  ├─ mount /chunking   → docling-core (extra chunk)     │──┤
               │  ├─ mount /embeddings → torch + transformers (embed)   │──┤
+              │  ├─ mount /imagenes   → SigLIP 2 (images), data/imagenes│──┤
               │  ├─ mount /llm        → Ollama (--ollama-url)          │──┘
               │  ├─ mount /pipeline   → llama a todos los demás        │  consumidores: llaman
-              │  └─ mount /consultas  → embeddings, data y llm         │  a otros módulos
+              │  └─ mount /consultas  → embeddings, data, llm, imagenes│  a otros módulos
               │  HostGuard (hosts servidos) · BodyLimit (32 MiB)       │
               └──────────────────────────────────────────────────────┘
 ```
@@ -63,7 +66,8 @@ NEO4J_PASSWORD=... uv run prueba-chunking migrate-experiments [--simulate]   # 0
 | embeddings | `{"detail": "..."}` | data o el modelo caídos → 503; data rechaza → 502; límite inválido → 422; sin torch → 503 |
 | llm | `{"detail": "..."}` | Ollama caído o sin el modelo descargado → 503 (con el `ollama pull` que lo arregla); data caído → 503, la rechaza → 502; modelo no admitido, valor fuera de rango o imágenes sin visión → 422; fila de descargas llena → 409. Nunca un 500 por Ollama |
 | pipeline | `{"detail": "..."}` | plantilla o petición inválida → 422; conflicto → 409; no existe → 404; un módulo no responde → 503, lo rechaza → 502 |
-| consultas | `{"detail": "..."}` | embeddings, llm o data caídos → 503 (dice cuál); lo que llm o embeddings no admiten → 422; chat o experimento inexistente → 404; experimento sin terminar o chat del otro tipo → 409; data rechaza → 502 |
+| imagenes | `{"detail": "..."}` | data caído o sin el modelo (extra `images`) → 503; data rechaza → 502; una imagen ilegible en `/vectors` → 422; fila llena → 409 |
+| consultas | `{"detail": "..."}` | embeddings, llm, data o imagenes caídos → 503 (dice cuál); lo que llm o embeddings no admiten → 422; chat o experimento inexistente → 404; experimento sin terminar o chat del otro tipo → 409; data rechaza → 502 |
 
 En todos, un cuerpo o parámetro inválido da **422** (los cuerpos rechazan claves desconocidas) y lo que no existe da
 **404**. ingesta usa `detalle` en español porque esa clave ya estaba publicada antes de pasar el código al inglés.
@@ -123,6 +127,9 @@ rutas de consulta nunca crean la memoria (si no existe, 503); solo `POST /runs` 
 | `GET /progress/parsing?list=missing\|done&fingerprint=&page&per_page` | sobre los `RAW` vigentes: `total`, `done`, `missing`, `partial`, `errors`, `never` y una página de `sha256s`. Con `fingerprint` (el de `GET /parsing/config`), lo parseado con otra huella cuenta como faltante |
 | `GET /progress/chunking?list=missing\|done&fingerprint=&page&per_page` | sobre los `JSON` parseados: lo mismo para el chunking oficial. Con `fingerprint` (el de `GET /chunking/config`), solo cuenta como hecho lo chunkeado con esa configuración sobre su parseo actual |
 | `PUT/GET/DELETE /vectors/indexes/{name}` | crear con `{label, property, dimensions}` (si falta; uno con otra definición, 409) / ver / borrar un índice vectorial (coseno sobre una propiedad `embedding_<modelo>_<dim>` de `FRAGMENTOS` o `EXP_EMBED`; 055). `DELETE ...?drop_property=true` quita también esa propiedad de todos los nodos de la etiqueta (los vectores de ese modelo). El nombre (`vec_[a-z0-9_]+`), la propiedad y las dimensiones los pone `embeddings`; `data` valida el patrón antes de ponerla en Cypher |
+| `GET /documents/courses` | (064) la materia de cada PIAA parseado: `[{name, activity_code, piaa, sha256}]` (la `actividad` de su `JSON`); de ahí salen las carpetas de `imagenes` |
+| `POST /images/search` | (064) `{index, vector, k, sha256s?}`: las `IMAGEN` más cercanas al vector (de un texto o una imagen, del mismo modelo) en un índice de `IMAGEN`, cada una `{id, score, name, file, mime, description, courses, course_names, sha256s}` (sus materias y los documentos de sus PIAA). Con `sha256s`, solo las de las materias de esos documentos (búsqueda exacta, mismo puntaje). 404 sin el índice; 422 si es de otra etiqueta o el vector tiene otras dimensiones |
+| `POST /images/by-documents` | (064) `{sha256s, k}`: las imágenes de las materias de esos documentos, sin puntaje (quien pregunta las ordena) |
 | `POST /vectors/search` | `{index, vector, k, experiment?}` (`k` de 1 a 100): sin `experiment`, el índice debe ser de `FRAGMENTOS` y responde los de `JSON` chunkeados más cercanos; con `experiment` (048: el id de un experimento de embeddings), el índice debe ser de `EXP_EMBED` (055) y solo entran los vectores que calculó ese experimento; cada fila es su `EXP_CHUNK`. Cada fila: `{id, score, text, headings, pages, sha256, origin, code}` (`origin` y `code` del `RAW`). 404 si el índice no existe; 422 si es de la otra etiqueta o el vector tiene otras dimensiones |
 
 ### `/parsing`: de `RAW` a `DoclingDocument` (feature 042)
@@ -188,6 +195,22 @@ lado de los del activo) → `PUT /config {model: "<nuevo>"}` (el chat pasa a bus
 `query: `/`passage: `) y `BAAI/bge-m3` (1024, pooling CLS). Los vectores guardados antes de la 055 se mueven una vez con
 `prueba-chunking migrate-vectors [--simulate]`, con el servidor parado.
 
+### `/imagenes`: las imágenes de las materias (feature 064)
+
+Un módulo de trabajo: solo habla con `data`. Guía: [guia-imagenes.md](guia-imagenes.md).
+
+| Método y ruta | Qué hace |
+|---|---|
+| `GET /health` | torch, transformers y pillow (el extra `images`, sin cargar el modelo), si el modelo ya está en `.cache/imagenes`, si data responde y la carpeta |
+| `GET /config` | modelo (`google/siglip2-base-patch16-224`), dimensiones (768), índice y propiedad, carpeta, tipos y peso máximo (8 MiB) |
+| `GET /folders` | cada carpeta de `data/imagenes/`, cuántas imágenes tiene, su materia (nombre plegado) y si data la conoce |
+| `POST /folders` `{courses?, limit?}` | crea la carpeta de cada materia que data conoce (o de las de `courses`; las desconocidas van a `unknown`) y el `LEEME.txt`; no toca las que existen (201) |
+| `POST /runs` `{simulate?, force?}` | sincroniza las carpetas con data en la fila (202): `IMAGEN` (archivo en base64 y vector), `ILUSTRA` a su `ASIGNATURA`, `PERTENECE` a sus PIAA; salta lo que no cambió, borra lo que se quitó. `simulate` cuenta sin escribir (200) |
+| `GET /runs`, `GET /runs/{id}`, `DELETE /runs/{id}`, `POST /runs/{id}/cancel` | como las de los demás módulos |
+| `POST /vectors` `{texts}` o `{images}` (base64) | uno de los dos → sus vectores en el mismo espacio, con el índice del modelo: `{model, dimensions, index, property, vectors}`. 503 sin el modelo; 422 si una imagen no se puede leer |
+| `GET /images/{id}/file` | el archivo de una imagen guardada (su id es el sha256), con su tipo |
+| `GET /processes` | sus corridas |
+
 ### `/llm`: los modelos de lenguaje, por Ollama (feature 047)
 
 Único módulo que habla con Ollama; solo habla además con `data` (su configuración). No sabe de documentos.
@@ -232,6 +255,8 @@ Un consumidor, como el pipeline: llama a `embeddings`, `data` y `llm` (y a `pars
 | `POST /ask` `{question, k?, chat?, llm?: {model, temperature, num_ctx, max_tokens}, against?, attachments?}` | → `{answer, sources, chat, consulta, model, found, seconds: {search, answer}, laboratory, attachments}`. Busca, se queda con los que pasan `min_score` (numerados como los cita la respuesta: `[1]`...) y le pide la respuesta a `llm`; si ninguno pasa, responde que no encontró información, `found: false`, `model: null`, y no llama al LLM. Sin `chat` abre uno nuevo (titulado con el comienzo de la pregunta); con él, sus últimos `history` turnos van al LLM. `llm` cambia el modelo o la temperatura solo para esa pregunta. Con `against`, la consulta y su chat quedan `laboratorio` (409 si se sigue un chat del otro tipo; 404/409 si el experimento no existe o no terminó). La pregunta, la respuesta y sus citas se guardan en un lote: todo o nada |
 | `GET /chats`, `GET /chats/{id}` | los chats, el modificado más reciente primero / uno con sus consultas, la más vieja primero, cada una con su respuesta y los fragmentos que citó |
 | `DELETE /chats/{id}` | el chat y sus consultas (por `GENERA`, composición); los fragmentos citados quedan |
+| `POST /images/search` `{text}` o `{image: {name, content, mime?}}`, `strategy?`, `k?` | (064) las imágenes de las materias más parecidas: `{strategy, query, images, model, seconds, description, courses, sources}`. `direct` (por defecto): el vector de SigLIP 2 (`POST /imagenes/vectors`) y `POST /data/images/search`; un texto que nombra una materia (reglas de la 057) busca solo entre sus imágenes (`courses`). `bridge`: el texto encuentra fragmentos (`sources`), sus documentos llevan a las imágenes de sus materias, ordenadas por el mejor fragmento; una imagen la describe antes el modelo de visión de llm (`description`) |
+| `POST /images/ask` `{image, question?, strategy?, k?, chat?, llm?}` | (064) qué dicen los documentos oficiales de lo que muestra la imagen, con fuentes y guardado en su chat como `/ask`: `{strategy, answer, sources, chat, consulta, model, found, seconds, images, description, attachments, courses}`. `direct`: las `IMAGE_NEIGHBOURS` (5) imágenes del corpus más parecidas dan sus materias y descripciones, y solo se buscan los fragmentos de los PIAA de esas materias; `bridge`: la imagen va como adjunto (su descripción busca en todo) |
 | `GET/PUT/PATCH/DELETE /config` | la configuración activa (`CONFIG_OFICIAL/consultas`): `{k, min_score, prompt, history, origin, modified, problem, default}`. Por defecto `k` 5 (máx. 50), `min_score` 0.3, `history` 3 (máx. 20) y un prompt en español que exige citar; `prompt` debe tener `{context}` y `{question}` (422 si no) |
 
 **Adjuntos** (fase 2): `attachments: [{name, content (base64), mime?}]` (sin `mime`, por la extensión; con adjuntos
@@ -266,9 +291,12 @@ pipeline    ── todo lo anterior por la API de cada módulo: POST .../runs, G
 consultas   ── POST /embeddings/vectors · GET /embeddings/experiments/{id} · POST /data/vectors/search
                · POST /llm/chat · POST /data/batch (CHAT → CONSULTA → fragmentos) · GET /data/nodes/CHAT…
                · con adjuntos: POST /parsing/preview y GET /llm/models (el modelo de visión)
+               · con imágenes (064): POST /imagenes/vectors · POST /data/images/search | /by-documents
+imagenes    ── GET /data/documents/courses · GET /data/nodes/IMAGEN?omit=contenido&omit=embedding
+               · POST /data/batch (ASIGNATURA, IMAGEN) · PUT /data/vectors/indexes · CORRIDA_IMAGENES ─► data
 ```
 
-- **Regla**: los módulos de trabajo (`ingesta`, `parsing`, `chunking`, `embeddings`, `llm`) solo nombran rutas de
+- **Regla**: los módulos de trabajo (`ingesta`, `parsing`, `chunking`, `embeddings`, `llm`, `imagenes`) solo nombran rutas de
   `/data` (`tests/common/test_module_rule.py`). Solo los consumidores (`pipeline` y `consultas`) llaman a los demás.
 - **Errores entre módulos**: el cliente base común (`common/http/base_client.py`, el único que llama a `httpx`)
   traduce red caída, timeout, 5xx o una respuesta que no es JSON al error «no disponible» del módulo (corta el
@@ -310,7 +338,8 @@ por grupo de rutas:
 | `embeddings/` | `info` (health, modelos, config), `runs`, `experiments`, `vectors` (texto → vector) |
 | `llm/` | `info` (health, config), `models` (modelos y descargas), `chat` |
 | `pipeline/` | `pipelines`, `produccion`, `laboratorio` (con el trío chunking + embeddings + llm), `inbox` |
-| `consultas/` | `questions` (health, search, ask), `chats` (chats y configuración) |
+| `consultas/` | `questions` (health, search, ask), `chats` (chats y configuración), `images` (064: texto e imagen → imágenes, imagen → respuesta) |
+| `imagenes/` | (064) `info` (health, config, processes), `folders`, `runs`, `vectors` (texto o imagen → vector, y el archivo de una imagen) |
 | `connections/` | caminos entre módulos de punta a punta: `health`, `ingesta-data`, `chunking-data`, `embeddings-data`, `pipeline`, `consultas` |
 
 - **Peticiones encadenadas:** varias usan la respuesta de una anterior (`# @name`, `{{nombre.response.body.$.campo}}`).

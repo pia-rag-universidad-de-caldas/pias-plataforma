@@ -1,6 +1,6 @@
-"""The answers of embeddings, llm, data and parsing as consultas' values: the only place where the names stored in
-Spanish become models. An answer of another shape is the module's fault: its *Down error (503), never a made-up
-value."""
+"""The answers of embeddings, llm, data, parsing and imagenes as consultas' values: the only place where the names
+stored in Spanish become models. An answer of another shape is the module's fault: its *Down error (503), never a
+made-up value."""
 
 import json
 from collections.abc import Mapping
@@ -21,9 +21,11 @@ from consultas.models import (
     EmbeddingModel,
     EmbeddingsExperiment,
     EmbeddingsRun,
+    ImageHit,
     LlmModel,
     LlmOptions,
     ModuleDown,
+    MultimodalVectors,
     PanelAnswer,
     PanelResult,
     PanelStatus,
@@ -86,6 +88,41 @@ def text_vectors(raw: Json, count: int, error: type[ModuleDown]) -> TextVectors:
         if len(vector) != dimensions:
             raise error(f"it answered a vector of {len(vector)} values for a model of {dimensions} dimensions")
     return TextVectors(model, max_tokens, dimensions, index, experiment_index, found)
+
+
+def multimodal_vectors(raw: Json, count: int, error: type[ModuleDown]) -> MultimodalVectors:
+    """POST /imagenes/vectors with `count` texts or images (feature 064): one vector each, of the model's dimensions."""
+    body = _object(raw, "the vectors", error)
+    model, index, dimensions = text(body, "model"), text(body, "index"), integer(body, "dimensions")
+    vectors = body.get("vectors")
+    if model is None or index is None or dimensions is None:
+        raise error(f"it answered vectors without their model or index: {str(raw)[:300]}")
+    if not isinstance(vectors, list) or len(vectors) != count or not all(isinstance(v, list) for v in vectors):
+        raise error(f"it didn't answer one vector for each of the {count} texts or images")
+    found = [[float(v) for v in row if isinstance(v, (int, float)) and not isinstance(v, bool)] for row in vectors]
+    for vector in found:
+        if len(vector) != dimensions:
+            raise error(f"it answered a vector of {len(vector)} values for a model of {dimensions} dimensions")
+    return MultimodalVectors(model, dimensions, index, found)
+
+
+def image_hit(raw: Json, error: type[ModuleDown]) -> ImageHit:
+    """A row of POST /data/images/search or /by-documents (feature 064)."""
+    row = _object(raw, "a picture", error)
+    id = text(row, "id")
+    if id is None:
+        raise error(f"it answered a picture without its id: {str(raw)[:300]}")
+    return ImageHit(
+        id,
+        number(row, "score"),
+        text(row, "name") or id,
+        text(row, "file"),
+        text(row, "mime"),
+        text(row, "description"),
+        texts(row, "courses"),
+        texts(row, "course_names"),
+        texts(row, "sha256s"),
+    )
 
 
 def question_vector(raw: Json, error: type[ModuleDown]) -> QuestionVector:

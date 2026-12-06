@@ -6,6 +6,9 @@ percepción?") and search only their chunks. data doesn't decide whether a docum
 matches with Lucene's score and their names, and consultas decides.
 
 The text goes as a parameter, its Lucene operators escaped: whoever asks can't write a query, only words.
+
+`courses` (feature 064) lists the course of every PIAA document, so that imagenes knows which folders of pictures to
+offer and which PIAA each course belongs to.
 """
 
 import re
@@ -26,6 +29,14 @@ OPTIONAL MATCH (j)-[:VIENE_DE]->(r:RAW)
 RETURN j.id AS sha256, score, j.actividad AS name, j.codigo_actividad AS activity_code,
        r.origen AS origin, r.codigo AS code
 ORDER BY score DESC
+"""
+# The course of every PIAA document that has one (feature 064): one row per document, as embeddings read it from its
+# header. Whoever groups them (imagenes, by the folded name) decides what a course is: data only answers.
+_COURSES: LiteralString = """
+MATCH (p:PIAA)-[:ES]->(j:JSON)
+WHERE j.actividad IS NOT NULL AND trim(j.actividad) <> ''
+RETURN j.actividad AS name, j.codigo_actividad AS activity_code, p.id AS piaa, j.id AS sha256
+ORDER BY name, piaa, sha256
 """
 _LUCENE = re.compile(r'([+\-&|!(){}\[\]^"~*?:\\/])')
 _WORD = re.compile(r"\w+")
@@ -52,3 +63,7 @@ class DocumentRepository:
         if not query:
             return []
         return self._graph.read(_SEARCH, {"index": INDEX, "query": query, "k": k})
+
+    def courses(self) -> list[GraphRow]:
+        """{name, activity_code, piaa, sha256} of every PIAA document whose course is known (feature 064)."""
+        return self._graph.read(_COURSES)

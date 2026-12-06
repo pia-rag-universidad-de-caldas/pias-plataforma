@@ -56,6 +56,11 @@ class Label(StrEnum):
     # Comparisons (feature 060): one question asked to up to four panels (target, embeddings model and LLM each);
     # each panel's CONSULTA hangs from it, without a CHAT.
     COMPARACION = "COMPARACION"
+    # Images (feature 064): a picture of a course (ASIGNATURA), with its content and its multimodal vector
+    # (`embedding_<model>_<dim>`, like a FRAGMENTOS), so that text and images search each other; and the record of
+    # each run of the imagenes module, like CORRIDA_EMBEDDINGS.
+    IMAGEN = "IMAGEN"
+    CORRIDA_IMAGENES = "CORRIDA_IMAGENES"
 
 
 class RelationshipType(StrEnum):
@@ -91,6 +96,8 @@ class RelationshipType(StrEnum):
     EXP_GENERA_VECTOR = "EXP_GENERA_VECTOR"
     # Comparisons (feature 060): COMPARACION → the CONSULTA of each panel, with {panel, etiqueta}.
     COMPARA = "COMPARA"
+    # Images (feature 064): IMAGEN → the ASIGNATURA (course) it illustrates.
+    ILUSTRA = "ILUSTRA"
 
 
 @dataclass(frozen=True)

@@ -139,9 +139,19 @@ class Asker:
                     return found[:MAX_COURSE_DOCUMENTS]
         return []
 
-    def _official(self, text: str, vector: QuestionVector, k: int, earlier: Sequence[str]) -> Found:
-        """Over the chunks of the courses the question names, if it names some (and they have vectors); if not, over
-        every official chunk."""
+    def named_courses(self, text: str) -> list[CourseMatch]:
+        """The documents of the courses `text` names (feature 057), best first; [] if it names none."""
+        return self._courses(text, ())
+
+    def _official(
+        self, text: str, vector: QuestionVector, k: int, earlier: Sequence[str], documents: Sequence[str] = ()
+    ) -> Found:
+        """Over the chunks of `documents` (feature 064), or of the courses the question names, if it names some (and
+        they have vectors); if not, over every official chunk."""
+        if documents:
+            sources = self.retriever.search(vector.index, vector.vector, k, None, documents)
+            if sources:
+                return Found(vector, sources, None)
         courses = self._courses(text, earlier)
         if courses:
             sha256s = [c.sha256 for c in courses]
@@ -174,11 +184,13 @@ class Asker:
         attachments: Sequence[Attachment] = (),
         earlier: Sequence[str] = (),
         prepared: Prepared | None = None,
+        documents: Sequence[str] = (),
     ) -> Found:
         """The chunks closest to the question (and to its attachments), best first, without the final LLM and without
         min_score: what was found. An official question that names a course searches only its documents
         (feature 057; `earlier`: the chat's previous questions, oldest first). `prepared`: the attachments already
-        read (feature 060); without it, `attachments` are read here."""
+        read (feature 060); without it, `attachments` are read here. `documents` (feature 064): an official question
+        without attachments searches only their chunks, if they have some."""
         wanted = k if k is not None else resolve(self.config).k
         if not text.strip() and not attachments and (prepared is None or not prepared.items):
             raise InvalidQuestion("a question needs its text or some attachment")
@@ -187,7 +199,7 @@ class Asker:
         if not read_now.items:
             vector, index, experiment = self._vector(text, against)
             if not laboratory:
-                return self._official(text, vector, wanted, earlier)
+                return self._official(text, vector, wanted, earlier, documents)
             return Found(vector, self.retriever.search(index, vector.vector, wanted, experiment), experiment)
         vector, index, experiment = self._vector(text if text.strip() else ATTACHMENT_QUESTION, against)
         kinds = [item.kind for item in read_now.items]
@@ -275,7 +287,9 @@ class Asker:
         k = question.k if question.k is not None else active.k
         started = self.clock()
         earlier = [turn.question for turn in history]
-        found = self.search(question.text, k, question.against, question.attachments, earlier, prepared)
+        found = self.search(
+            question.text, k, question.against, question.attachments, earlier, prepared, question.documents
+        )
         searched = self.clock()
         cited = [s for s in found.sources if s.score >= active.min_score]
         asked = question.text if question.text.strip() else ATTACHMENT_QUESTION

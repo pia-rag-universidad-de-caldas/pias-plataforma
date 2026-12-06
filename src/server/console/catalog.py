@@ -30,6 +30,7 @@ MODULES = (
     Module("parsing", "/parsing"),
     Module("chunking", "/chunking"),
     Module("embeddings", "/embeddings"),
+    Module("imagenes", "/imagenes"),
     Module("llm", "/llm"),
     Module("pipeline", "/pipeline"),
     Module("consultas", "/consultas"),

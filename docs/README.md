@@ -11,6 +11,7 @@
 | [guia-embeddings.md](guia-embeddings.md) | módulo `embeddings` (feature 046, hecho), único lugar que calcula vectores: lo que trae de `piaa-rag` (con enlaces a cada archivo y línea), endpoints, consola y pipeline; al inicio, en qué se apartó la implementación, qué cambió con la 048 (`POST /embeddings/vectors`; la búsqueda pasó a `consultas`) y con la 055 (un vector y un índice por modelo, cambiar de modelo sin cortar el chat, `migrate-vectors`) |
 | [guia-conectar-pipeline.md](guia-conectar-pipeline.md) | conectar un módulo al pipeline: como actor externo (sin código) o como tarea automática (puerto, cliente, acción, cola); el ejemplo real es `llm` (050) |
 | [guia-consola.md](guia-consola.md) | que una ruta nueva aparezca en el menú de la consola, y cómo nombrarla, darle cuerpo de ejemplo, progreso, autocompletado y bloqueos por servicio (`ollama`, `vectores`...); los servicios de Docker que levanta |
+| [guia-imagenes.md](guia-imagenes.md) | (064) las consultas texto → imagen, imagen → imagen e imagen → texto: dónde poner las imágenes de cada materia, cómo cargarlas, consultarlas por las dos estrategias (`direct`, `bridge`) y compararlas con `evaluate-images` |
 | [guia-data.md](guia-data.md) | paso a paso para cambiar el grafo: etiquetas, relaciones, composición, validaciones y cómo hacer que otro módulo escriba lo nuevo |
 | [duplicados-por-hash.md](duplicados-por-hash.md) | cómo se detectan y se resuelven los duplicados por contenido |
 

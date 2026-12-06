@@ -1,0 +1,57 @@
+# consultas · consultas con imágenes (feature 064): texto → imagen, imagen → imagen e imagen → texto, cada una por dos
+# estrategias para compararlas: `direct` (el espacio que SigLIP 2 comparte entre textos e imágenes) y `bridge` (por el
+# texto: los fragmentos que encuentra un texto, o lo que un modelo de visión de llm ve en una imagen).
+# Antes: imágenes en data/imagenes/<MATERIA>/ y POST /imagenes/runs (http/imagenes/runs.http).
+
+@base = http://127.0.0.1:8000/consultas
+# Un PNG de 1×1; cambia por el base64 de una foto de verdad (en PowerShell:
+# [Convert]::ToBase64String([IO.File]::ReadAllBytes("foto.png"))) o usa `prueba-chunking images --image foto.png`.
+@png = iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==
+
+### search · texto → imágenes (direct)
+POST {{base}}/images/search
+Content-Type: application/json
+
+{"text": "ciclo de Krebs", "k": 5}
+
+### search · texto que nombra una materia: solo entre sus imágenes (`courses` dice cuáles)
+POST {{base}}/images/search
+Content-Type: application/json
+
+{"text": "diagramas de bioquímica"}
+
+### search · texto → imágenes por el puente (fragmentos → documentos → sus materias → sus imágenes)
+POST {{base}}/images/search
+Content-Type: application/json
+
+{"text": "ciclo de Krebs", "strategy": "bridge"}
+
+### search · imagen → imágenes (direct)
+POST {{base}}/images/search
+Content-Type: application/json
+
+{"image": {"name": "foto.png", "content": "{{png}}"}}
+
+### search · imagen → imágenes por el puente (necesita un modelo de visión en llm: qwen2.5vl:3b)
+POST {{base}}/images/search
+Content-Type: application/json
+
+{"image": {"name": "foto.png", "content": "{{png}}"}, "strategy": "bridge"}
+
+### ask · imagen → texto (direct): busca en los PIAA de las materias de las imágenes del corpus más parecidas
+POST {{base}}/images/ask
+Content-Type: application/json
+
+{"image": {"name": "foto.png", "content": "{{png}}"}}
+
+### ask · imagen → texto con una pregunta, por el puente (la imagen como adjunto de POST /ask)
+POST {{base}}/images/ask
+Content-Type: application/json
+
+{"image": {"name": "foto.png", "content": "{{png}}"}, "question": "¿En qué materia se estudia esto?", "strategy": "bridge"}
+
+### search · 422: texto e imagen a la vez
+POST {{base}}/images/search
+Content-Type: application/json
+
+{"text": "a", "image": {"name": "foto.png", "content": "{{png}}"}}

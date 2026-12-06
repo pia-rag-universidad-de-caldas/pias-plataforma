@@ -6,9 +6,10 @@ from .chats import router as chats
 from .comparisons import router as comparisons
 from .config import router as config
 from .health import router as health
+from .images import router as images
 from .questions import router as questions
 from .targets import router as targets
 
-ROUTERS: list[APIRouter] = [health, questions, targets, comparisons, chats, config]
+ROUTERS: list[APIRouter] = [health, questions, images, targets, comparisons, chats, config]
 
 __all__ = ["ROUTERS"]

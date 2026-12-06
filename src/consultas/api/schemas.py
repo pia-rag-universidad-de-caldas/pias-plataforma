@@ -6,8 +6,26 @@ from typing import Annotated, Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
-from consultas.config import MAX_ATTACHMENTS, MAX_HISTORY, MAX_K, MAX_LABEL, MAX_PANELS, MAX_PROMPT, MAX_QUESTION
-from consultas.models import AttachmentUse, ConfigOrigin, CourseMatch, PanelAnswer, PanelStatus, Source
+from consultas.config import (
+    MAX_ATTACHMENTS,
+    MAX_HISTORY,
+    MAX_IMAGE_K,
+    MAX_K,
+    MAX_LABEL,
+    MAX_PANELS,
+    MAX_PROMPT,
+    MAX_QUESTION,
+)
+from consultas.models import (
+    AttachmentUse,
+    ConfigOrigin,
+    CourseMatch,
+    ImageHit,
+    ImageStrategy,
+    PanelAnswer,
+    PanelStatus,
+    Source,
+)
 
 STRICT = ConfigDict(extra="forbid")
 type ServiceState = Literal["ok", "unavailable"]
@@ -26,6 +44,7 @@ class HealthStatus:
     llm: ServiceState
     data: ServiceState
     parsing: ServiceState  # without it a document can't be attached; the rest works
+    imagenes: ServiceState = "unavailable"  # without it the pictures can't be searched (feature 064); the rest works
 
 
 @dataclass(frozen=True)
@@ -205,3 +224,55 @@ class ComparisonView:
     question: str
     created: str
     panels: list[PanelView]
+
+
+# The queries with pictures (feature 064).
+
+
+@dataclass(frozen=True)
+class ImageSearchBody:
+    """Body of POST /images/search: the pictures closest to a text or to an image (exactly one of them)."""
+
+    __pydantic_config__ = STRICT
+
+    text: QuestionText | None = None
+    image: AttachmentBody | None = None  # png, jpg or webp, in base64
+    strategy: ImageStrategy = ImageStrategy.DIRECT
+    k: Annotated[int, Field(ge=1, le=MAX_IMAGE_K)] | None = None  # None: IMAGE_K
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> Self:
+        if (self.text is None) == (self.image is None):
+            raise ValueError("send text or image: exactly one of them")
+        return self
+
+
+@dataclass(frozen=True)
+class ImageQuestionBody:
+    """Body of POST /images/ask: an image asked to the official documents. Without `question`, what they say of what it
+    shows; without `chat`, a new one."""
+
+    __pydantic_config__ = STRICT
+
+    image: AttachmentBody
+    question: QuestionText | None = None
+    strategy: ImageStrategy = ImageStrategy.DIRECT
+    k: K | None = None  # chunks; None: the active configuration's
+    chat: Annotated[str, Field(min_length=1)] | None = None
+    llm: LlmBody | None = None
+
+
+@dataclass(frozen=True)
+class ImageAnswerView:
+    strategy: ImageStrategy
+    answer: str
+    sources: list[Source]  # what the answer cites, numbered in this order
+    chat: str
+    consulta: str
+    model: str | None  # the LLM; None if it wasn't called
+    found: bool
+    seconds: SecondsView
+    images: list[ImageHit]  # the corpus pictures like it (direct: those whose courses were searched)
+    description: str | None  # bridge: what the vision model saw in the image
+    attachments: list[AttachmentUse] = field(default_factory=list)  # bridge: the image, as the attachment it was
+    courses: list[CourseMatch] = field(default_factory=list)

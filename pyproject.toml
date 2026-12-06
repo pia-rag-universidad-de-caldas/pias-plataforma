@@ -35,6 +35,12 @@ embed = [
     "torch>=2.14.1",
     "transformers>=5.20.2",
 ]
+images = [
+    # el modelo multimodal (feature 064, SigLIP 2): solo los importa imagenes/adapters/, de forma diferida
+    "pillow>=13.0.0",
+    "torch>=2.14.1",
+    "transformers>=5.20.2",
+]
 
 [dependency-groups]
 dev = ["mypy", "pytest", "pytest-cov", "ruff"]
@@ -44,7 +50,7 @@ requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = ["ingesta", "data", "chunking", "pipeline", "server", "common", "parsing", "embeddings", "llm", "consultas"]  # los paquetes en src/ no se llaman como el proyecto (prueba-chunking)
+module-name = ["ingesta", "data", "chunking", "pipeline", "server", "common", "parsing", "embeddings", "llm", "consultas", "imagenes"]  # los paquetes en src/ no se llaman como el proyecto (prueba-chunking)
 
 [tool.ruff]
 line-length = 120
@@ -106,12 +112,14 @@ allowed-confusables = ["×", "–"]
 "src/llm/api/**" = ["TID251"]
 "src/consultas/adapters/**" = ["TID251"]
 "src/consultas/api/**" = ["TID251"]
+"src/imagenes/adapters/**" = ["TID251"]  # httpx, pathlib (la carpeta de las imágenes), torch, transformers y pillow
+"src/imagenes/api/**" = ["TID251"]
 "src/common/**" = ["TID251"]  # infraestructura compartida (feature 033): httpx y FastAPI; no importa módulos (lo revisa un test)
 "src/server/**" = ["TID251"]  # raíz de composición: importa FastAPI, uvicorn y todos los módulos
 "tests/**" = ["TID251"]  # los tests arman clientes httpx con MockTransport (feature 026)
 
 [tool.ruff.lint.isort]
-known-first-party = ["ingesta", "data", "chunking", "pipeline", "server", "parsing", "embeddings", "llm", "consultas"]
+known-first-party = ["ingesta", "data", "chunking", "pipeline", "server", "parsing", "embeddings", "llm", "consultas", "imagenes"]
 
 [tool.mypy]
 strict = true
@@ -129,6 +137,7 @@ markers = [
     "docling: usa Docling de verdad; se omite sin el extra chunk o parse (o sin sus modelos en caché)",
     "neo4j: usa un Neo4j de verdad; se omite sin la variable NEO4J_TEST_URL",
     "embed: usa el modelo de vectores de verdad; se omite sin el extra embed o sin el modelo en .cache/embeddings",
+    "images: usa el modelo multimodal de verdad; se omite sin el extra images o sin el modelo en .cache/imagenes",
     "ollama: usa un Ollama de verdad; se omite sin la variable OLLAMA_TEST_URL (o sin el modelo qwen2.5:0.5b)",
 ]
 

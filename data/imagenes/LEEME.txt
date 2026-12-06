@@ -1,0 +1,26 @@
+Imágenes de las materias (feature 064)
+======================================
+
+Cada carpeta es una materia (la ASIGNATURA de los PIAA), con su nombre en mayúsculas y sin tildes: BIOQUIMICA agrupa
+"BIOQUÍMICA" y "BIOQUIMICA" de todos los programas. Pon en la carpeta de cada materia las imágenes que la ilustran:
+diagramas, equipos de laboratorio, especímenes, mapas, obras, fórmulas...
+
+- Tipos: png, jpg, jpeg, webp, gif o bmp; hasta 8 MiB cada una.
+- La descripción de una imagen es el texto de un archivo .txt con su mismo nombre (ciclo_de_krebs.txt junto a
+  ciclo_de_krebs.png) o, si no hay, su nombre de archivo: "ciclo_de_krebs.png" se describe "ciclo de krebs".
+  Un buen nombre ayuda a la estrategia `bridge` y a quien mira los resultados.
+- La misma imagen en dos carpetas ilustra las dos materias (se guarda una vez).
+- Una carpeta con un nombre que no es de ninguna materia conocida igual se carga, pero no lleva a ningún PIAA.
+
+Después de poner o quitar imágenes, sincroniza con POST /imagenes/runs (o desde la consola: imagenes → corridas):
+lo nuevo se embebe, lo que no cambió se salta y lo que se quitó de la carpeta se borra del grafo.
+
+Consultas (POST /consultas/images/search y /consultas/images/ask, o `prueba-chunking images`):
+- texto → imagen:  prueba-chunking images "ciclo de krebs"
+- imagen → imagen: prueba-chunking images --image foto.png
+- imagen → texto:  prueba-chunking images --image foto.png --ask "¿en qué curso se estudia esto?"
+- por el puente:   agrega --strategy bridge (por el texto en vez del espacio compartido de SigLIP 2)
+
+Para comparar las dos estrategias: copia casos.ejemplo.json, pon tus casos (un texto o una imagen y las materias
+cuyas imágenes son correctas) y corre `prueba-chunking evaluate-images casos.json` (Recall@k y MRR).
+Los archivos sueltos en esta carpeta (este LEEME, los casos) no se cargan: solo las imágenes de cada materia.

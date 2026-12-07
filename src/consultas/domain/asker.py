@@ -32,6 +32,7 @@ from consultas.config import (
     MAX_PIECES,
     MAX_SEARCH,
     MAX_TEXTS,
+    MISSING_COURSES,
     NOT_FOUND,
     SIMILAR_IN_CHAT,
     STRUCTURE_MATCH,
@@ -82,7 +83,7 @@ from consultas.models import (
 
 from .active_config import resolve
 from .attachments import budgets, check, merged, pieces, spread, vision_model
-from .courses import named, rerank, topic
+from .courses import named, rerank, topic, unanswered
 from .intents import (
     mentions_document,
     named_documents,
@@ -149,6 +150,13 @@ def _sparse_listing(lines: int, total: int, documents: Sequence[SparseDocument])
         for d in documents
     ]
     return DocumentListing(ListingKind.SPARSE, criteria, total, listed)
+
+
+def _with_missing(answer: str, missing: Sequence[str]) -> str:
+    """The answer and, if the question named several PIA and some have no cited chunk, which ones."""
+    if not missing:
+        return answer
+    return f"{answer.rstrip()}\n\n{MISSING_COURSES} {', '.join(missing)}."
 
 
 def _b64(content: bytes) -> str:
@@ -460,7 +468,7 @@ class Asker:
             images = found.images if self._sees(found, question.llm) else ()
             prompt = with_attachments(asked, found.attachments, found.similar, found.documents)
             reply = self.generator.chat(messages(active.prompt, history, cited, prompt, images), question.llm)
-            model, text = reply.model, reply.content
+            model, text = reply.model, _with_missing(reply.content, unanswered(found.courses, cited))
         answered = self.clock()
 
         seconds = Seconds(round(searched - started, 3), round(answered - searched, 3) if cited else 0.0)

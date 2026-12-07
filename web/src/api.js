@@ -30,7 +30,7 @@ export function errorMessage(status, body) {
   let text = "";
   if (body && typeof body === "object") text = detailText(body.detalle ?? body.detail);
   else if (typeof body === "string") text = body.trim();
-  if (status === 401 || status === 403) text = `${text || "acceso denegado"} (revisa el token en Ajustes)`;
+  if (status === 401 || status === 403) text = `${text || "acceso denegado"} (revisa el token en web/config.js)`;
   if (status === 503 && !text) text = "un servicio del servidor no responde";
   return `Error ${status}${text ? `: ${text}` : ""}`.slice(0, 500);
 }
@@ -77,6 +77,8 @@ export function createApi({ base = "", token = "", fetch: send = globalThis.fetc
     ask: (body) => request("POST", "/consultas/ask", { json: compact({ ...body, k: body.k ?? CHAT_K }) }),
     /** Los LLM admitidos y lo que Ollama tiene (047). */
     llmModels: () => request("GET", "/llm/models"),
+    /** La configuración activa de llm: su `model` es el que se preselecciona en el chat (066). */
+    llmConfig: () => request("GET", "/llm/config"),
     /** Dónde puede buscar una pregunta: modelos oficiales y experimentos de embeddings (060; 404 en un servidor sin ella). */
     targets: () => request("GET", "/consultas/targets"),
     /** body: {question?, attachments?, panels: [1..4]}. Sin timeout: 4 LLM locales en serie tardan minutos. */

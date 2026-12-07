@@ -1,6 +1,6 @@
 import pytest
 
-from consultas.domain.courses import named, rerank, topic, words
+from consultas.domain.courses import course_label, named, rerank, topic, unanswered, words
 from consultas.models import CourseMatch, Source
 
 
@@ -72,3 +72,29 @@ def test_a_repeated_text_is_left_once_and_scores_stay_the_cosine() -> None:
     first, again = chunk("1", 0.8, [], "lo mismo"), chunk("2", 0.79, [], "lo  mismo")
     found = rerank([first, again, chunk("3", 0.5, [])], set(), 3)
     assert [s.id for s in found] == ["1", "3"] and found[0].score == 0.8
+
+
+# Feature 066: the named courses with no cited chunk.
+
+
+def cited(sha256: str) -> Source:
+    return Source("f", 0.8, "texto", [], [], sha256 * 64, None, None)
+
+
+def test_a_course_label_has_its_code() -> None:
+    assert course_label(course("Cálculo I", "0100105")) == "Cálculo I (0100105)"
+    assert course_label(course(None, None, "c")) == "c" * 12
+
+
+def test_the_named_courses_without_a_cited_chunk_are_unanswered() -> None:
+    courses = [course("Cálculo I", "1", "a"), course("Física II", "2", "b"), course("Química", "3", "c")]
+    assert unanswered(courses, [cited("a")]) == ["Física II (2)", "Química (3)"]
+
+
+def test_one_cited_version_answers_its_course() -> None:
+    versions = [course("Cálculo I", "1", "a"), course("Cálculo I", "1", "b"), course("Física II", "2", "c")]
+    assert unanswered(versions, [cited("b"), cited("c")]) == []
+
+
+def test_a_single_named_course_is_never_unanswered() -> None:
+    assert unanswered([course("Cálculo I", "1", "a"), course("Cálculo I", "1", "b")], []) == []

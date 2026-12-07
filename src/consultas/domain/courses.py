@@ -122,3 +122,22 @@ def rerank(sources: Sequence[Source], topic_words: set[str], k: int) -> list[Sou
         if len(chosen) == k:
             break
     return chosen
+
+
+def course_label(course: CourseMatch) -> str:
+    """How a named course is shown: "Cálculo I (0100105)"."""
+    name = course.name or course.origin or course.sha256[:12]
+    return f"{name} ({course.activity_code})" if course.activity_code else name
+
+
+def unanswered(courses: Sequence[CourseMatch], sources: Sequence[Source]) -> list[str]:
+    """The named courses (by their label: every version of a PIAA is one course) none of whose documents has a chunk
+    in `sources`, in the order they were named. Only when the question named two or more courses (feature 066): with
+    one, either it has sources or nothing was found."""
+    documents: dict[str, set[str]] = {}
+    for course in courses:
+        documents.setdefault(course_label(course), set()).add(course.sha256)
+    if len(documents) < 2:
+        return []
+    cited = {source.sha256 for source in sources}
+    return [label for label, sha256s in documents.items() if not sha256s & cited]

@@ -3,11 +3,13 @@
 // pestañas: «Comparar» y «Experimentos» (experiments.js: lanzar y seguir el pipeline `experimentos`); en pantalla ancha
 // Experimentos también se abre como columna al lado de los paneles.
 
-import { answerBody, fromAnswer } from "./answer.js?v=067";
+import { answerBody, fromAnswer } from "./answer.js?v=069";
+import { loadDocumentsChoice, saveDocumentsChoice } from "./chat-ui.js";
 import { h, replace } from "./dom.js";
 import { attachmentProblems, toAttachment } from "./files.js";
 import { createExperiments } from "./experiments.js";
 import { dateTime } from "./format.js";
+import { officialPane } from "./viewer-view.js";
 import {
   MAX_PANELS,
   OFFICIAL,
@@ -132,13 +134,30 @@ export function createCompare(root, api, { onError, storage }) {
     replace(grid, panels.map(panelCard));
   }
 
+  // 067: los paneles muestran sus documentos como el chat, con el mismo check «Traer documento» (se recuerda igual)
+  const documents = h("input", { type: "checkbox", id: "compare-documents", checked: loadDocumentsChoice(storage) });
+  documents.addEventListener("change", () => saveDocumentsChoice(storage, documents.checked));
+  const documentsToggle = h(
+    "label",
+    { class: "switch", for: "compare-documents", title: "Encendido: cada panel trae el documento de su respuesta para verlo. Apagado: solo el texto." },
+    documents,
+    h("span", { class: "switch-track", "aria-hidden": "true" }),
+    h("span", {}, "Traer documento"),
+  );
+
+  function panelActions(answer) {
+    const cited = (sha256) => (answer.sources ?? []).filter((s) => s.sha256 === sha256).map((s) => s.id);
+    return { documents: documents.checked, preview: (document) => officialPane(api, document, cited(document.sha256)) };
+  }
+
   function resultCard(result) {
     const facts = [result.answer?.model ? result.answer.model : "", againstLabel(result.against, grouped)].filter(Boolean).join(" · ");
     const body =
       result.status === "ok" && result.answer
-        ? h("div", { class: `bubble answer${result.answer.found === false ? " not-found" : ""}` }, answerBody(fromAnswer(result.answer)))
+        ? h("div", { class: `bubble answer${result.answer.found === false ? " not-found" : ""}` }, answerBody(fromAnswer(result.answer), panelActions(result.answer)))
         : h("div", { class: "bubble answer error" }, result.error || "Este panel no respondió.");
-    return h("article", { class: "result-card" }, h("h3", {}, result.label || `Panel ${(result.index ?? 0) + 1}`), h("p", { class: "muted small" }, facts), body);
+    const head = h("header", { class: "result-head" }, h("h3", {}, result.label || `Panel ${(result.index ?? 0) + 1}`), h("p", { class: "muted small" }, facts));
+    return h("article", { class: `result-card${result.status === "ok" ? "" : " failed"}` }, head, body);
   }
 
   function showComparison(comparison) {
@@ -159,7 +178,12 @@ export function createCompare(root, api, { onError, storage }) {
         "div",
         { class: "panel-grid" },
         sent.map((panel, i) =>
-          h("article", { class: "result-card" }, h("h3", {}, panel.label), h("p", { class: "muted small" }, [panel.llm?.model, againstLabel(panel.against, grouped)].filter(Boolean).join(" · ")), h("div", { class: "bubble answer muted thinking" }, "Pensando… ", clocks[i])),
+          h(
+            "article",
+            { class: "result-card" },
+            h("header", { class: "result-head" }, h("h3", {}, panel.label), h("p", { class: "muted small" }, [panel.llm?.model, againstLabel(panel.against, grouped)].filter(Boolean).join(" · "))),
+            h("div", { class: "bubble answer waiting", role: "status" }, h("span", { class: "dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("span", {}, "Pensando…"), clocks[i]),
+          ),
         ),
       ),
     );
@@ -341,7 +365,8 @@ export function createCompare(root, api, { onError, storage }) {
           { class: "row" },
           h("button", { type: "button", onclick: () => files.click(), title: "Documentos (pdf, docx, doc) o imágenes (png, jpg, webp); hasta 4 y 20 MiB" }, "📎 Adjuntar"),
           files,
-          h("span", { class: "muted small grow" }, "Va a todos los paneles, uno tras otro: puede tardar minutos."),
+          documentsToggle,
+          h("span", { class: "muted small grow hint" }, "Va a todos los paneles, uno tras otro: puede tardar minutos."),
           send,
         ),
       ),

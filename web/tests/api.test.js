@@ -93,7 +93,7 @@ test("errorMessage joins pydantic's list", () => {
 });
 
 test("errorMessage points to the token on a 401", () => {
-  assert.match(errorMessage(401, { detail: "missing token" }), /token en Ajustes/);
+  assert.match(errorMessage(401, { detail: "missing token" }), /token en web\/config\.js/);
 });
 
 test("socketUrl follows the page without apiBase", () => {
@@ -240,4 +240,29 @@ test("the viewer reads an attached Word with parsing's preview, in a form", asyn
   }
   await createApi({ fetch: fake.send }).preview({ name: "plan.docx" }, Form);
   assert.deepEqual([fake.calls[0].url, fake.calls[0].method, fake.calls[0].body.parts], ["/parsing/preview", "POST", [["file", "plan.docx"]]]);
+});
+
+test("llmConfig reads llm's active configuration (066)", async () => {
+  const fake = fakeFetch(200, { model: "qwen3:8b" });
+  assert.equal((await createApi({ fetch: fake.send }).llmConfig()).model, "qwen3:8b");
+  assert.equal(fake.calls[0].url, "/llm/config");
+});
+
+test("ask sends the chosen model as llm.model (066)", async () => {
+  const fake = fakeFetch(200, { answer: "sí" });
+  await createApi({ fetch: fake.send }).ask({ question: "¿qué?", llm: { model: "gemma3:4b" } });
+  assert.deepEqual(JSON.parse(fake.calls[0].body), { question: "¿qué?", llm: { model: "gemma3:4b" }, k: 50 });
+});
+
+test("ask without a chosen model leaves llm out (066)", async () => {
+  const fake = fakeFetch(200, { answer: "sí" });
+  await createApi({ fetch: fake.send }).ask({ question: "¿qué?", llm: undefined });
+  assert.equal("llm" in JSON.parse(fake.calls[0].body), false);
+});
+
+test("a request without an answer is an ApiError with status 0 (066: told apart from no results)", async () => {
+  const send = async () => {
+    throw new TypeError("Failed to fetch");
+  };
+  await assert.rejects(createApi({ fetch: send }).ask({ question: "a" }), (error) => error instanceof ApiError && error.status === 0);
 });

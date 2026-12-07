@@ -546,4 +546,5 @@ def panel_answer(consulta: str, raw: Mapping[str, Json], sources: list[Source]) 
         laboratory=raw.get("laboratorio") is True,
         attachments=[_use(row) for row in _json_rows(raw, "uso_adjuntos")],
         courses=[_course(row) for row in _json_rows(raw, "cursos")],
+        view=view(raw),
     )

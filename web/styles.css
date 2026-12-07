@@ -295,12 +295,124 @@ textarea {
   border-style: dashed;
 }
 
-.answer-text {
-  white-space: pre-wrap;
+/* 066: un fallo (conexión, servicio del modelo) no se confunde con «no hay información» */
+.answer.error {
+  border-color: var(--bad);
+  border-left-width: 4px;
 }
 
-.answer h4 {
-  margin: 12px 0 4px;
+.answer.error p {
+  margin: 0 0 4px;
+}
+
+/* 066: la respuesta como Markdown, con jerarquía de títulos y espaciado para leer */
+.answer-text {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.answer-text > :first-child {
+  margin-top: 0;
+}
+
+.answer-text > :last-child {
+  margin-bottom: 0;
+}
+
+.answer-text p {
+  margin: 0 0 12px;
+}
+
+.answer-text .md-h1 {
+  font-size: 1.45em;
+  line-height: 1.3;
+  margin: 18px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.answer-text .md-h2 {
+  font-size: 1.18em;
+  line-height: 1.35;
+  margin: 18px 0 8px;
+}
+
+.answer-text .md-h3 {
+  font-size: 1.02em;
+  margin: 14px 0 6px;
+  color: var(--muted);
+}
+
+.answer-text ul,
+.answer-text ol {
+  margin: 0 0 12px;
+  padding-left: 24px;
+}
+
+.answer-text li {
+  margin: 4px 0;
+}
+
+.answer-text li > ul,
+.answer-text li > ol,
+.answer-text li > p {
+  margin: 4px 0 0;
+}
+
+.answer-text code {
+  font: 0.92em ui-monospace, SFMono-Regular, Consolas, monospace;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.answer-text pre {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+}
+
+.answer-text pre code {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+
+.answer-text .md-quote {
+  margin: 0 0 12px;
+  padding: 4px 12px;
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+}
+
+.answer-text hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 16px 0;
+}
+
+.sources-panel {
+  margin-top: 12px;
+}
+
+.sources-toggle {
+  font-size: 13px;
+}
+
+.sources-toggle::before {
+  content: "▸ ";
+}
+
+.sources-toggle[aria-expanded="true"]::before {
+  content: "▾ ";
+}
+
+.sources-panel .sources {
+  margin-top: 8px;
 }
 
 .cite {
@@ -358,6 +470,31 @@ textarea {
 
 .ask textarea {
   resize: vertical;
+}
+
+/* 066: el campo de la pregunta y, a su lado, «Modelo de IA» */
+.ask-input {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.ask-input textarea {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 220px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.model-picker select {
+  font-weight: normal;
 }
 
 /* Carga */
@@ -874,22 +1011,15 @@ select {
   }
 }
 
-dialog {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  min-width: min(420px, 90vw);
-}
-
-dialog label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 10px;
-}
-
 @media (max-width: 760px) {
+  .ask-input {
+    flex-direction: column;
+  }
+
+  .model-picker {
+    flex-basis: auto;
+  }
+
   .chat-screen {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;
@@ -1115,3 +1245,625 @@ button.chip {
 /* 066: una lista larga de documentos (todos los que cumplen algo) se recorre sin empujar el chat */
 .similar-in-chat ol.long-list { max-height: 18rem; overflow-y: auto; }
 .viewer-text p { overflow-wrap: anywhere; }
+
+/* ==== 067: interfaz (revisión con las 10 heurísticas de Nielsen) y celular ==== */
+:root {
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.1);
+  --focus: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  --hover: color-mix(in srgb, var(--accent) 8%, transparent);
+  --ease: 160ms ease;
+}
+
+body {
+  height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Foco visible en todo lo que se maneja con teclado (heurística 4: consistencia; accesibilidad) */
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  border-color: var(--accent);
+}
+
+button,
+nav a,
+.chat-item {
+  transition: background var(--ease), border-color var(--ease), color var(--ease), box-shadow var(--ease);
+}
+button:not(:disabled):not(.link):hover {
+  border-color: var(--accent);
+}
+button.primary:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+button.link:not(:disabled):hover {
+  background: var(--hover);
+}
+
+/* Encabezado: fijo, con sombra suave; el enlace activo se nota (heurística 1: visibilidad del estado) */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  box-shadow: var(--shadow-sm);
+}
+nav a:hover {
+  background: var(--hover);
+}
+nav a.active {
+  color: var(--accent);
+}
+
+/* Lista de chats que se abre y se cierra */
+.chat-screen {
+  transition: grid-template-columns 200ms ease;
+}
+.chat-screen.sidebar-closed {
+  grid-template-columns: 0 1fr;
+}
+.chat-screen.sidebar-closed .sidebar {
+  visibility: hidden;
+  padding: 0;
+  border: 0;
+}
+.chat-screen > .sidebar-backdrop {
+  display: none;
+}
+.side-title {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 16px 6px 4px;
+}
+.chat-list li {
+  border-radius: var(--radius);
+  margin: 1px 0;
+}
+.chat-list li:hover {
+  background: var(--hover);
+}
+.chat-list li .danger {
+  opacity: 0;
+}
+.chat-list li:hover .danger,
+.chat-list li.active .danger,
+.chat-list li .danger:focus-visible {
+  opacity: 1;
+}
+.chat-list li.active {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.conversation-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.conversation-head h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.icon-button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  flex: none;
+}
+
+/* Conversación vacía con ejemplos (heurística 6: reconocer antes que recordar; 10: ayuda) */
+.messages > .empty {
+  margin: auto;
+  max-width: 620px;
+  text-align: center;
+  padding: 24px 8px;
+}
+.empty h3 {
+  font-size: 20px;
+  margin: 0 0 4px;
+}
+.examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+.example {
+  text-align: left;
+  padding: 10px 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Burbujas */
+.bubble {
+  box-shadow: var(--shadow-sm);
+}
+.question {
+  max-width: min(75%, 720px);
+  border-bottom-right-radius: 4px;
+}
+.answer {
+  width: 100%;
+  max-width: 920px;
+  border-bottom-left-radius: 4px;
+}
+
+/* La espera: puntos, texto y reloj (heurística 1) */
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+.dots {
+  display: inline-flex;
+  gap: 4px;
+}
+.dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: blink 1.2s infinite ease-in-out;
+}
+.dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dots i,
+  .chat-screen,
+  .sidebar {
+    animation: none;
+    transition: none;
+  }
+}
+.answer.error button {
+  margin-top: 6px;
+}
+
+/* El compositor: una tarjeta propia, al pie */
+.ask {
+  border-top: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 4px);
+  padding: 10px;
+  box-shadow: var(--shadow-md);
+}
+.ask textarea {
+  border: 0;
+  padding: 6px 4px;
+  resize: none;
+  min-height: 56px;
+}
+.ask textarea:focus-visible {
+  box-shadow: none;
+}
+.ask .row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* El check «Traer documento», como interruptor */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  user-select: none;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.switch-track {
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--line);
+  position: relative;
+  transition: background var(--ease);
+  flex: none;
+}
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--ease);
+}
+.switch input:checked + .switch-track {
+  background: var(--accent);
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(14px);
+}
+.switch input:focus-visible + .switch-track {
+  box-shadow: var(--focus);
+}
+
+/* Documentos dentro de la respuesta */
+.similar-in-chat {
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+.inline-preview {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ==== Celular ==== */
+@media (max-width: 760px) {
+  body {
+    font-size: 16px;
+  }
+  input,
+  textarea,
+  select {
+    font-size: 16px; /* el iPhone no hace zoom al escribir */
+  }
+  .top {
+    gap: 8px;
+    padding: 6px 10px;
+    flex-wrap: wrap;
+  }
+  .top h1 {
+    font-size: 16px;
+  }
+  nav {
+    order: 3;
+    flex-basis: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  nav a {
+    white-space: nowrap;
+    padding: 8px 12px;
+  }
+
+  /* la lista de chats es un panel que entra desde la izquierda, encima de la conversación */
+  .chat-screen,
+  .chat-screen.sidebar-closed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .chat-screen .sidebar {
+    position: fixed;
+    z-index: 40;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(85vw, 320px);
+    visibility: visible;
+    padding: 12px;
+    border-right: 1px solid var(--line);
+    box-shadow: var(--shadow-md);
+    transform: translateX(0);
+    transition: transform 200ms ease;
+  }
+  .chat-screen.sidebar-closed .sidebar {
+    transform: translateX(-105%);
+    visibility: hidden;
+  }
+  .chat-screen:not(.sidebar-closed) > .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgba(0, 0, 0, 0.35);
+  }
+  .chat-list li .danger {
+    opacity: 1;
+  }
+
+  .conversation {
+    padding: 0 8px 8px;
+  }
+  .question {
+    max-width: 88%;
+  }
+  .bubble {
+    padding: 10px 12px;
+  }
+  .ask .hint {
+    display: none;
+  }
+  .ask .row > button,
+  .icon-button {
+    min-height: 44px; /* dedo, no cursor */
+  }
+  .ask .row button[type="submit"] {
+    margin-left: auto;
+  }
+  .examples {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inline-preview {
+    height: 70vh;
+  }
+  .model-picker {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  dialog.viewer {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+  }
+}
+@media (max-width: 760px) {
+  .compare-screen > .sidebar {
+    max-height: 26vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+/* ==== 067: la respuesta (chat y comparador) ==== */
+.answer {
+  padding: 14px 18px;
+}
+.answer-text {
+  font-size: 15px;
+}
+.answer-text strong {
+  font-weight: 650;
+}
+/* las citas [n] como etiquetas pequeñas que no cortan la lectura */
+.answer-text .cite {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 0.78em;
+  line-height: 1.6;
+  text-align: center;
+  vertical-align: 0.15em;
+}
+.answer-text .cite:hover {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.answer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.meta-chip {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.answer-meta .copy {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* fuentes: una lista ordenada con su número destacado */
+.sources-toggle {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.sources-panel .sources {
+  display: grid;
+  gap: 6px;
+}
+.sources li {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  scroll-margin-top: 80px;
+}
+.sources li:target {
+  border-color: var(--accent);
+  box-shadow: var(--focus);
+}
+.sources summary {
+  padding: 8px 10px;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: baseline;
+  font-size: 14px;
+}
+.sources summary::-webkit-details-marker {
+  display: none;
+}
+.source-number {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2em;
+  height: 1.6em;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+}
+.sources summary strong {
+  overflow-wrap: anywhere;
+}
+.sources details > :not(summary) {
+  margin-left: 10px;
+  margin-right: 10px;
+}
+.sources .fragment {
+  background: var(--surface);
+  border-radius: 6px;
+  border-left-color: var(--accent);
+}
+
+/* los documentos de la respuesta: cabecera y filas que se tocan */
+.similar-in-chat {
+  border-left: 0;
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.similar-in-chat h4 {
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+.similar-in-chat h4::before {
+  content: "📄 ";
+}
+.similar-in-chat ol {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.similar-in-chat li {
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.similar-in-chat li:hover {
+  background: var(--hover);
+}
+.similar-in-chat li.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.similar-in-chat li.selected > .doc-name {
+  text-decoration: none;
+}
+.doc-name {
+  text-align: left;
+  font-weight: 600;
+}
+
+/* ==== 067: el comparador ==== */
+.result-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  gap: 0;
+}
+.result-card.failed {
+  border-color: var(--bad);
+}
+.result-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.result-head h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.result-head p {
+  margin: 2px 0 0;
+}
+.result-card .bubble {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  max-width: none;
+  width: 100%;
+}
+.result-card .inline-preview {
+  height: min(420px, 55vh);
+}
+.result-card .inline-preview.two {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  height: min(760px, 110vh);
+}
+.compared {
+  font-size: 17px;
+  margin: 8px 0 12px;
+}
+.panel-card {
+  box-shadow: var(--shadow-sm);
+}
+
+/* ==== 067: celular ==== */
+@media (max-width: 760px) {
+  .answer {
+    padding: 12px;
+  }
+  .answer-text .md-h1 {
+    font-size: 1.25em;
+  }
+  .answer-text ul,
+  .answer-text ol {
+    padding-left: 20px;
+  }
+  .sources summary {
+    font-size: 13px;
+  }
+  /* los paneles del comparador se pasan de lado, uno por pantalla */
+  .results-area .panel-grid {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 92%;
+    grid-template-columns: none;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 8px;
+  }
+  .results-area .result-card {
+    scroll-snap-align: start;
+  }
+  .compare-main .ask .hint {
+    display: none;
+  }
+}
+
+/* lo oculto con el atributo hidden se oculta siempre, aunque su clase le ponga display (las fuentes, 067) */
+[hidden] {
+  display: none !important;
+}

@@ -1,6 +1,6 @@
 """The web front (052, 061, 063) from the console: not a module of the server, the console only opens it in the browser.
 
-The server serves it at /web/; each screen is a hash (#chat, #comparar, #carga, #parecidos). Some console actions are
+The server serves it at /web/; each screen is a hash (#chat, #comparar, #parecidos). Some console actions are
 better there than in a form: asking (consultas «preguntar») opens the web chat, and similar documents (feature 065)
 its screen.
 """
@@ -21,7 +21,7 @@ class WebScreen:
 SCREENS = (
     WebScreen("chat", "chat", "Preguntas respondidas con los documentos, citando sus fuentes, y los chats guardados."),
     WebScreen("comparar", "comparar LLMs", "Una pregunta a hasta 4 LLMs y los experimentos de chunking y embeddings."),
-    WebScreen("carga", "carga de documentos", "Subir documentos al corpus y seguir su procesamiento."),
+    # «carga de documentos» (#carga) está oculta en el front desde la 067
     WebScreen("parecidos", "documentos parecidos", "Los PIAA más parecidos a un documento o a la foto de uno."),
 )
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from consultas.config import NOT_FOUND
+from consultas.config import MISSING_COURSES, NOT_FOUND
 from consultas.domain import Asker, default_config
 from consultas.models import (
     Against,
@@ -282,6 +282,32 @@ def test_a_question_that_names_a_course_searches_only_its_documents(ports: Ports
     [batch] = ports.chats.saved
     consulta = next(n for n in batch.nodes if n.key.label.value == "CONSULTA")
     assert consulta.properties["documentos_curso"] == ["p" * 64]
+
+
+CALCULO = CourseMatch("c" * 64, "CÁLCULO DIFERENCIAL", "0100200", 8.0)
+
+
+def test_a_named_course_without_sources_is_said_by_name(ports: Ports) -> None:
+    ports.retriever.named = [PSICOLOGIA, CALCULO]
+    ports.retriever.hits = [course_source("suyo", "p" * 64)]
+    answer = ports.asker().ask(Question("¿Qué evalúan psicología de la percepción y cálculo diferencial?"))
+    assert answer.courses == [PSICOLOGIA, CALCULO] and [s.id for s in answer.sources] == ["suyo"]
+    expected = f"Se evalúa con dos parciales [1].\n\n{MISSING_COURSES} CÁLCULO DIFERENCIAL (0100200)."
+    assert answer.answer == expected
+    [batch] = ports.chats.saved
+    consulta = next(n for n in batch.nodes if n.key.label.value == "CONSULTA")
+    assert consulta.properties["respuesta"] == expected
+
+
+def test_named_courses_with_sources_add_nothing(ports: Ports) -> None:
+    ports.retriever.named = [PSICOLOGIA, CALCULO]
+    ports.retriever.hits = [course_source("p1", "p" * 64), course_source("c1", "c" * 64)]
+    answer = ports.asker().ask(Question("¿Qué evalúan psicología de la percepción y cálculo diferencial?"))
+    assert answer.answer == "Se evalúa con dos parciales [1]."
+
+
+def test_the_not_found_answer_names_the_pia() -> None:
+    assert NOT_FOUND == "No hay información disponible sobre los PIA que consultaste."
 
 
 def test_a_question_that_names_no_course_searches_every_chunk(ports: Ports) -> None:

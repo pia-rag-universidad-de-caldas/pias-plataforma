@@ -1,13 +1,13 @@
-// Arranque del front: ajustes, cliente, pestañas (#chat, #comparar, #carga, #parecidos), estado del servidor y avisos.
+// Arranque del front: cliente, pestañas (#chat, #comparar, #parecidos; #carga oculta desde la 067), estado y avisos.
+// 066: sin diálogo de «Ajustes»; la URL del servidor y el token vienen de config.js.
 
 import config from "../config.js";
 import { createApi } from "./api.js";
 import { createChat } from "./chat.js";
 import { createCompare } from "./compare.js";
 import { h, replace } from "./dom.js";
-import { loadSettings, saveSettings } from "./settings.js";
+import { loadSettings } from "./settings.js";
 import { createSimilar } from "./similar-view.js";
-import { createUpload } from "./upload.js";
 
 const HEALTH_EVERY = 30000; // ms
 
@@ -19,31 +19,14 @@ function storage() {
   }
 }
 
-const settings = loadSettings(config, storage());
+const settings = loadSettings(config);
 const api = createApi({ base: settings.apiBase, token: settings.token });
 
 const notice = document.getElementById("notice");
-const dialog = document.getElementById("settings");
 
 function showError(error) {
   replace(notice, h("span", {}, error.message), h("button", { class: "link", onclick: () => replace(notice) }, "×"));
-  if (error.status === 401 || error.status === 403) openSettings();
 }
-
-function openSettings() {
-  dialog.querySelector("[name=apiBase]").value = settings.apiBase;
-  dialog.querySelector("[name=token]").value = settings.token;
-  if (!dialog.open) dialog.showModal();
-}
-
-dialog.querySelector("form").addEventListener("submit", (event) => {
-  if (event.submitter?.value !== "save") return;
-  const form = new FormData(event.target);
-  const saved = saveSettings({ apiBase: form.get("apiBase"), token: form.get("token") }, storage());
-  if (!saved) showError(new Error("El navegador no deja guardar los ajustes: edita web/config.js."));
-  else window.location.reload();
-});
-document.getElementById("open-settings").addEventListener("click", openSettings);
 
 async function checkHealth() {
   const dot = document.getElementById("health");
@@ -59,9 +42,9 @@ async function checkHealth() {
 }
 
 const screens = {
-  chat: createChat(document.getElementById("chat"), api, { onError: showError }),
+  chat: createChat(document.getElementById("chat"), api, { onError: showError, storage: storage() }),
   comparar: createCompare(document.getElementById("comparar"), api, { onError: showError, storage: storage() }),
-  carga: createUpload(document.getElementById("carga"), api, { onError: showError }),
+  // 067: «Carga de documentos» queda oculta por ahora (upload.js sigue ahí; volverla = esta línea, su <a> y su <div>)
   parecidos: createSimilar(document.getElementById("parecidos"), api, { onError: showError }),
 };
 
@@ -70,7 +53,10 @@ function route() {
   for (const [key, screen] of Object.entries(screens)) {
     const visible = key === name;
     document.getElementById(key).hidden = !visible;
-    document.querySelector(`nav a[href="#${key}"]`).classList.toggle("active", visible);
+    const link = document.querySelector(`nav a[href="#${key}"]`);
+    link.classList.toggle("active", visible);
+    if (visible) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
     if (visible) screen.show?.();
     else screen.hide?.();
   }

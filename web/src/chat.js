@@ -1,9 +1,11 @@
 // Pantalla de chat (052): conversaciones de /consultas, preguntar con adjuntos y cada respuesta con sus fuentes.
+// 066: el selector «Modelo de IA» elige el LLM de cada consulta; un fallo del servicio se ve distinto de «sin información».
 
-import { answerBody, fromAnswer as answerTurn } from "./answer.js?v=067";
+import { answerBody, fromAnswer as answerTurn } from "./answer.js?v=069";
+import { EXAMPLES, elapsed, loadDocumentsChoice, loadSidebar, NARROW, saveDocumentsChoice, saveSidebar } from "./chat-ui.js";
 import { h, replace } from "./dom.js";
 import { attachmentProblems, toAttachment } from "./files.js";
-import { dateTime } from "./format.js";
+import { dateTime, failureText, modelChoices } from "./format.js";
 import { filePane, officialPane, openViewer } from "./viewer-view.js";
 
 /** Lo que el visor necesita de un turno (065): sus archivos (solo los de esta sesión: no se guardan) y lo citado de
@@ -12,6 +14,7 @@ function viewActions(api, turn) {
   const fileOf = (name) => turn.files?.find((file) => file.name === name) ?? null;
   const cited = (sha256) => (turn.sources ?? []).filter((s) => s.sha256 === sha256).map((s) => s.id);
   return {
+    documents: turn.showDocuments !== false, // 067: el check «Traer documento» cuando se preguntó
     hasFile: (name) => fileOf(name) !== null,
     preview: (document) => officialPane(api, document, cited(document.sha256)),
     attached: (name) => filePane(api, fileOf(name)),
@@ -66,9 +69,10 @@ function fromStored(stored) {
   };
 }
 
-export function createChat(root, api, { onError }) {
+export function createChat(root, api, { onError, storage = globalThis.localStorage }) {
   let current = null; // el id del chat abierto; null: uno nuevo
   let pending = [];
+  const narrow = () => (globalThis.innerWidth ?? 1300) < NARROW;
 
   const list = h("ul", { class: "chat-list" });
   const messages = h("div", { class: "messages", "aria-live": "polite" });
@@ -77,6 +81,43 @@ export function createChat(root, api, { onError }) {
   const chips = h("div", { class: "chips" });
   const send = h("button", { type: "submit", class: "primary" }, "Preguntar");
   const title = h("h2", {}, "Chat nuevo");
+  const model = h("select", { id: "chat-model", name: "model", title: "El modelo de lenguaje que responde la siguiente consulta" });
+  const picker = h("label", { class: "model-picker", for: "chat-model" }, h("span", {}, "Modelo de IA"), model);
+
+  // 067: traer el documento de la respuesta o solo el texto del LLM (una pregunta directa lo trae siempre)
+  const documents = h("input", { type: "checkbox", id: "chat-documents", checked: loadDocumentsChoice(storage) });
+  documents.addEventListener("change", () => saveDocumentsChoice(storage, documents.checked));
+  const documentsToggle = h(
+    "label",
+    { class: "switch", for: "chat-documents", title: "Encendido: cada respuesta trae su documento para verlo. Apagado: solo el texto. «Dame el pia de…» lo trae siempre." },
+    documents,
+    h("span", { class: "switch-track", "aria-hidden": "true" }),
+    h("span", {}, "Traer documento"),
+  );
+
+  // 067: la lista de chats se abre y se cierra (en el celular, encima de la conversación)
+  const sidebarId = "chat-sidebar";
+  const toggle = h("button", { type: "button", class: "icon-button", "aria-controls": sidebarId, title: "Mostrar u ocultar los chats (Alt+C)" }, "☰");
+  function setSidebar(open, remember = true) {
+    root.classList.toggle("sidebar-closed", !open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Ocultar los chats" : "Mostrar los chats");
+    if (remember && !narrow()) saveSidebar(storage, open);
+  }
+  toggle.addEventListener("click", () => setSidebar(root.classList.contains("sidebar-closed")));
+  const backdrop = h("div", { class: "sidebar-backdrop", "aria-hidden": "true", onclick: () => setSidebar(false, false) });
+
+  /** Los modelos de llm, con el activo seleccionado; si no se pueden leer, decide el servidor (sin `llm.model`). */
+  async function loadModels() {
+    const [models, config] = await Promise.allSettled([api.llmModels(), api.llmConfig()]);
+    const choices = modelChoices(models.value, config.value);
+    replace(
+      model,
+      choices.options.length ? choices.options.map((name) => h("option", { value: name, selected: name === choices.selected }, name)) : h("option", { value: "" }, "Modelo activo del servidor"),
+    );
+    model.value = choices.selected;
+    model.title = models.status === "rejected" ? `No se pudieron leer los modelos: ${models.reason.message}` : "El modelo de lenguaje que responde la siguiente consulta";
+  }
 
   function showFiles() {
     const problems = attachmentProblems(pending);
@@ -124,7 +165,23 @@ export function createChat(root, api, { onError }) {
   function newChat() {
     current = null;
     replace(title, "Chat nuevo");
-    replace(messages, h("p", { class: "muted empty" }, "Pregunta algo sobre los planes de asignatura. Cada respuesta cita sus fuentes."));
+    replace(
+      messages,
+      h(
+        "div",
+        { class: "empty" },
+        h("h3", {}, "¿Qué quiere saber de los PIA?"),
+        h("p", { class: "muted" }, "Cada respuesta cita sus fuentes y puede traer el documento para verlo aquí mismo."),
+        h(
+          "div",
+          { class: "examples" },
+          EXAMPLES.map((example) =>
+            h("button", { type: "button", class: "example", onclick: () => { question.value = example; question.focus(); } }, example),
+          ),
+        ),
+      ),
+    );
+    if (narrow()) setSidebar(false, false);
     loadChats();
     question.focus();
   }
@@ -134,8 +191,9 @@ export function createChat(root, api, { onError }) {
       const detail = await api.chat(id);
       current = id;
       replace(title, detail.chat.title || "Chat");
-      replace(messages, detail.questions.map((q) => turnView(fromStored(q), api)));
+      replace(messages, detail.questions.map((q) => turnView({ ...fromStored(q), showDocuments: documents.checked }, api)));
       messages.scrollTop = messages.scrollHeight;
+      if (narrow()) setSidebar(false, false);
       loadChats();
     } catch (error) {
       onError(error);
@@ -160,13 +218,17 @@ export function createChat(root, api, { onError }) {
     send.disabled = true;
     const sentFiles = [...pending]; // el visor los muestra después (065)
     messages.querySelector(".empty")?.remove();
-    const waiting = h("article", { class: "turn" }, h("div", { class: "bubble question" }, text || h("em", {}, "(solo adjuntos)")), h("div", { class: "bubble answer muted" }, "Buscando y respondiendo…"));
+    const clock = h("span", { class: "muted small" }, "0 s");
+    const status = h("div", { class: "bubble answer waiting", role: "status" }, h("span", { class: "dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("span", {}, "Buscando en los PIA y respondiendo…"), clock);
+    const started = Date.now();
+    const ticking = setInterval(() => replace(clock, elapsed(Date.now() - started)), 1000);
+    const waiting = h("article", { class: "turn" }, h("div", { class: "bubble question" }, text || h("em", {}, "(solo adjuntos)")), status);
     messages.append(waiting);
     messages.scrollTop = messages.scrollHeight;
     try {
       const attachments = await Promise.all(pending.map(toAttachment));
-      const answer = await api.ask({ question: text, chat: current, attachments });
-      waiting.replaceWith(turnView(fromAnswer(text, sentFiles, answer), api));
+      const answer = await api.ask({ question: text, chat: current, attachments, llm: model.value ? { model: model.value } : undefined });
+      waiting.replaceWith(turnView({ ...fromAnswer(text, sentFiles, answer), showDocuments: documents.checked }, api));
       if (!current) replace(title, text.slice(0, 80) || "Chat");
       current = answer.chat;
       question.value = "";
@@ -174,8 +236,11 @@ export function createChat(root, api, { onError }) {
       showFiles();
       loadChats();
     } catch (error) {
-      waiting.querySelector(".answer").replaceWith(h("div", { class: "bubble answer error" }, error.message));
+      const failure = failureText(error);
+      const retry = h("button", { type: "button", onclick: () => { waiting.remove(); question.value = text; pending = sentFiles; showFiles(); question.focus(); } }, "↻ Volver a intentar");
+      waiting.querySelector(".answer").replaceWith(h("div", { class: "bubble answer error", role: "alert" }, h("p", {}, failure.title), h("p", { class: "small muted" }, failure.detail), retry));
     } finally {
+      clearInterval(ticking);
       send.disabled = attachmentProblems(pending).length > 0;
       messages.scrollTop = messages.scrollHeight;
     }
@@ -188,35 +253,49 @@ export function createChat(root, api, { onError }) {
     }
   });
 
+  globalThis.addEventListener?.("keydown", (event) => {
+    if (root.hidden) return;
+    if (event.key === "Escape" && narrow() && !root.classList.contains("sidebar-closed")) setSidebar(false, false);
+    if (event.altKey && (event.key === "c" || event.key === "C")) {
+      event.preventDefault();
+      setSidebar(root.classList.contains("sidebar-closed"));
+    }
+  });
+
   replace(
     root,
     h(
       "aside",
-      { class: "sidebar" },
+      { class: "sidebar", id: sidebarId, "aria-label": "Chats" },
       h("button", { class: "primary wide", onclick: newChat }, "＋ Chat nuevo"),
+      h("h2", { class: "side-title" }, "Recientes"),
       list,
     ),
+    backdrop,
     h(
       "section",
       { class: "conversation" },
-      title,
+      h("div", { class: "conversation-head" }, toggle, title),
       messages,
       h(
         "form",
         { class: "ask", onsubmit: ask },
-        question,
+        h("div", { class: "ask-input" }, question, picker),
         chips,
         h(
           "div",
           { class: "row" },
           h("button", { type: "button", onclick: () => files.click(), title: "Documentos (pdf, docx, doc) o imágenes (png, jpg, webp); hasta 4 y 20 MiB" }, "📎 Adjuntar"),
           files,
-          h("span", { class: "muted small grow" }, "Los adjuntos solo buscan lo parecido: no se guardan."),
+          documentsToggle,
+          h("span", { class: "muted small grow hint" }, "Los adjuntos solo buscan lo parecido: no se guardan."),
           send,
         ),
       ),
     ),
   );
+  setSidebar(loadSidebar(storage, globalThis.innerWidth ?? 1300), false);
   newChat();
+  loadModels();
   return { refresh: loadChats };
 }

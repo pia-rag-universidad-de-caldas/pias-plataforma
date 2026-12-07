@@ -98,8 +98,22 @@ COURSE_CUES = frozenset(
 # The prompt: the instructions and the context go in the user's last message. {context} and {question} are replaced
 # (both must be there); every other brace stays as it is.
 PROMPT = """Responde la pregunta usando solo la información del contexto: fragmentos de los PIAA (los planes de \
-curso) de la universidad. Si el contexto no alcanza para responder, dilo; no inventes. Cita cada dato con el número \
-de su fragmento entre corchetes, como [1] o [2][3]. Responde en español.
+curso) de la universidad. Cita cada dato con el número de su fragmento entre corchetes, como [1] o [2][3]. Responde \
+en español y no inventes datos.
+
+Formato (Markdown):
+- Si la respuesta es corta, ve directo al punto en una o dos frases, sin títulos.
+- Si es larga, empieza con un título (# Título), separa las partes con subtítulos (## Subtítulo) y deja una línea en \
+blanco entre párrafos.
+- Usa listas (- o 1.) cuando ordenen la información: temas, criterios de evaluación, bibliografía, pasos.
+- Resalta lo clave con **negrita** y usa algún emoji con moderación para destacar ideas importantes (📌, ✅, ⚠️).
+
+Cuando falte información:
+- Si el contexto trae el PIA por el que se pregunta, pero no el dato pedido, responde exactamente: "La información \
+que buscas sobre este PIA no está disponible en las fuentes consultadas."
+- Si la pregunta es por varios PIA y solo hay información de algunos, responde con lo que encontraste e indica por \
+su nombre cuáles quedaron sin información.
+- No uses frases genéricas como "No tengo suficiente información para responderte": di qué PIA o qué dato falta.
 
 Contexto:
 {context}
@@ -107,11 +121,12 @@ Contexto:
 Pregunta: {question}"""
 CONTEXT_MARK = "{context}"
 QUESTION_MARK = "{question}"
-# What is answered when no chunk passes min_score: the LLM isn't called, so nothing is made up.
-NOT_FOUND = (
-    "No encontré información sobre eso en los documentos oficiales. Prueba con otras palabras o pregunta por un curso, "
-    "un programa o un tema concreto."
-)
+# What is answered when no chunk passes min_score: the LLM isn't called, so nothing is made up (feature 066).
+NOT_FOUND = "No hay información disponible sobre los PIA que consultaste."
+# The sentence the prompt asks for when the PIA is in the sources but the data asked for isn't (feature 066).
+MISSING_FIELD = "La información que buscas sobre este PIA no está disponible en las fuentes consultadas."
+# Added after the answer when the question named several PIA and some have no cited chunk (feature 066).
+MISSING_COURSES = "⚠️ Sin información en las fuentes consultadas para:"
 
 CONFIG_ID = "consultas"  # its CONFIG_OFICIAL node (embeddings' is `embeddings`, chunking's `activa`)
 FINISHED_EXPERIMENT = "finished"  # the status of an embeddings experiment that can be asked (GET /embeddings/...)

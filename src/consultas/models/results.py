@@ -163,6 +163,7 @@ class PanelAnswer:
     laboratory: bool
     attachments: list[AttachmentUse] = field(default_factory=list)
     courses: list[CourseMatch] = field(default_factory=list)
+    view: dict[str, object] | None = None  # what it showed, as in the chat (066): {documents, similar, listing}
 
 
 @dataclass(frozen=True)

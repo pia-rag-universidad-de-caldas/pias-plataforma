@@ -297,3 +297,16 @@ def test_a_chat_opened_again_has_what_its_answers_showed(client: TestClient, fak
     assert [d["code"] for d in first["view"]["documents"]] == ["014352"]
     [source] = second["sources"]
     assert (source["sha256"], source["origin"], source["code"]) == ("a" * 64, "a.pdf", "a")
+
+
+def test_a_compared_panel_shows_the_document_as_the_chat_does(client: TestClient, fake: FakeModules) -> None:
+    fake.outlines = [_outline("a", "Objetivos")]
+    fake.outlines[0]["code"] = "014352"
+    fake.models = [admitted("llama3.1:8b")]
+    body = {"question": "muéstrame el PIAA 014352", "panels": [{"llm": {"model": "llama3.1:8b"}}]}
+    compared = client.post("/compare", json=body)
+    assert compared.status_code == 200, compared.text
+    [panel] = compared.json()["panels"]
+    assert [d["code"] for d in panel["answer"]["view"]["documents"]] == ["014352"]
+    stored = client.get(f"/comparisons/{compared.json()['comparison']}").json()
+    assert [d["code"] for d in stored["panels"][0]["answer"]["view"]["documents"]] == ["014352"]

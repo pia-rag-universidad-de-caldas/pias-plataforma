@@ -7,6 +7,7 @@ reuses them. The panels run in order, one at a time (a local Ollama, one GPU). A
 model, embeddings refusing something) keeps its error and the others go on; data down stops the comparison before
 anything is stored: without data no panel could be kept."""
 
+import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -44,6 +45,12 @@ def _new_id() -> str:
 def _tagged(name: str) -> str:
     """llm's names: `llama3.1` is `llama3.1:latest`."""
     return name if ":" in name else f"{name}:latest"
+
+
+def _view(stored: str | None) -> dict[str, object] | None:
+    """What the panel's answer showed, as the chat shows it (066): the same JSON the CONSULTA keeps."""
+    found = json.loads(stored) if stored else None
+    return found if isinstance(found, dict) else None
 
 
 @dataclass
@@ -109,6 +116,7 @@ class Comparer:
             response.laboratory,
             response.attachments,
             response.courses,
+            _view(response.stored.get("vista")),
         )
         result = PanelResult(index, panel.label, panel.against, panel.llm, panel.k, PanelStatus.OK, answer=answer)
         return Asked(result, response)

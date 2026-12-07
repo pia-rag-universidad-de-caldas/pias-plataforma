@@ -83,7 +83,7 @@ def test_the_root_goes_to_the_web_front(tmp_path: Path) -> None:
 
 def test_the_web_front_is_served(tmp_path: Path) -> None:
     answer = server(tmp_path).get("/web/")
-    assert "Consultas PIAA" in answer.text
+    assert "PIAA's RAG" in answer.text
 
 
 def test_the_front_is_always_revalidated_so_no_module_is_left_stale(tmp_path: Path) -> None:

@@ -266,6 +266,37 @@ class DocumentSelect(BaseModel):
     per_page: int = Field(default=MAX_PER_PAGE, ge=1, le=MAX_PER_PAGE)
 
 
+class SparseQuery(BaseModel):
+    """Body of POST /documents/sparse (feature 066): the chunked documents with little text under each title."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_lines: int = Field(default=2, ge=0, le=200)  # lines of text under each title, at most
+    width: int = Field(default=90, ge=20, le=400)  # characters of a line: a longer one counts as several
+    min_sections: int = Field(default=2, ge=1, le=100)  # titled sections, at least (a document with one isn't a form)
+    page: int = Field(default=1, ge=1)
+    per_page: int = Field(default=MAX_PER_PAGE, ge=1, le=MAX_PER_PAGE)
+
+
+@dataclass(frozen=True)
+class SparseDocument:
+    sha256: str
+    name: str | None
+    activity_code: str | None
+    origin: str | None
+    code: str | None
+    sections: int  # with a title
+    max_lines: int  # under the fullest title
+    lines: int  # under all of them
+
+
+@dataclass(frozen=True)
+class SparsePage:
+    total: int
+    pages: int
+    documents: list[SparseDocument]  # the emptiest first
+
+
 @dataclass(frozen=True)
 class SelectedDocuments:
     total: int  # documents the selection takes, across all the pages

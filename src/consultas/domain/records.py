@@ -48,6 +48,14 @@ def question_batch(
     links = [GraphLink(GraphRelation.GENERA, chat_key, consulta_key)]
     for order, source in enumerate(sources, 1):
         citation: CitationProperties = {"puntaje": source.score, "orden": order}
+        if source.sha256:  # its document, to show it again when the chat is opened (066)
+            citation["sha256"] = source.sha256
+        if source.origin:
+            citation["origen"] = source.origin
+        if source.code:
+            citation["codigo"] = source.code
+        if source.activity:
+            citation["actividad"] = source.activity
         links.append(GraphLink(GraphRelation.RESPONDIDA_CON, consulta_key, NodeKey(chunk, source.id), citation))
     nodes = [GraphNode(chat_key, chat_properties), GraphNode(consulta_key, question, NodeWrite.REPLACE)]
     return GraphBatch(nodes, links)

@@ -59,6 +59,23 @@ RETURN j.id AS sha256, j.actividad AS name, j.codigo_actividad AS activity_code,
          } ORDER BY s.orden
        } AS sections
 """
+# The lines of text under each title of a chunked document (feature 066): a line of a chunk is one line, or more if it
+# is longer than $width characters (as it would wrap on a page); empty lines don't count. Only sections with a title.
+_SPARSE: LiteralString = """
+MATCH (j:JSON) WHERE j.estado_chunking = 'fragmentado'
+CALL (j) {
+  MATCH (j)-[:TIENE_SECCION]->(s:SECCION) WHERE size(coalesce(s.encabezados, [])) > 0
+  OPTIONAL MATCH (s)-[:TIENE_FRAGMENTO]->(f:FRAGMENTOS)
+  WITH s, sum(CASE WHEN f IS NULL THEN 0 ELSE reduce(n = 0, l IN split(coalesce(f.texto, ''), '\n') |
+         n + CASE WHEN size(trim(l)) = 0 THEN 0 ELSE toInteger(ceil(size(l) / toFloat($width))) END) END) AS lines
+  RETURN count(s) AS sections, max(lines) AS most, sum(lines) AS total
+}
+WITH j, sections, most, total WHERE sections >= $min_sections AND most <= $max_lines
+OPTIONAL MATCH (j)-[:VIENE_DE]->(r:RAW)
+RETURN j.id AS sha256, j.actividad AS name, j.codigo_actividad AS activity_code, r.origen AS origin, r.codigo AS code,
+       sections, most AS max_lines, total AS lines
+ORDER BY lines, sha256
+"""
 _COUNT_OUTLINES: LiteralString = "MATCH (j:JSON) WHERE j.estado_chunking = 'fragmentado' RETURN count(j) AS total"
 _LUCENE = re.compile(r'([+\-&|!(){}\[\]^"~*?:\\/])')
 _WORD = re.compile(r"\w+")
@@ -98,6 +115,13 @@ class DocumentRepository:
         isn't chunked."""
         rows = self._graph.read(_TEXT, {"sha256": sha256})
         return rows[0] if rows else None
+
+    def sparse(self, max_lines: int, width: int, min_sections: int) -> list[GraphRow]:
+        """{sha256, name, activity_code, origin, code, sections, max_lines, lines} of every chunked document with at
+        least `min_sections` titled sections and at most `max_lines` lines of text under each title (feature 066),
+        the emptiest first."""
+        parameters = {"max_lines": max_lines, "width": width, "min_sections": min_sections}
+        return self._graph.read(_SPARSE, parameters)
 
     def outlines(self, skip: int, limit: int) -> list[GraphRow]:
         """{sha256, name, activity_code, origin, code, headings} of a page of the chunked documents (feature 065)."""

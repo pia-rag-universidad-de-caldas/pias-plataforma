@@ -24,11 +24,13 @@ from consultas.models import (
     Coverage,
     DataDown,
     DocumentOutline,
+    DocumentText,
     GraphBatch,
     GraphLabel,
     NodeKey,
     Rejected,
     Source,
+    SparseDocument,
 )
 
 from . import mappers as to
@@ -106,6 +108,24 @@ class DataClient(BaseHttpClient):
             if not isinstance(pages, int) or page >= pages:
                 return found
             page += 1
+
+    def text(self, sha256: str) -> DocumentText | None:
+        """GET /documents/{sha256}/text (feature 066); None if it isn't chunked (or data is older than 066)."""
+        response = self._request("GET", f"/documents/{segment(sha256)}/text")
+        return None if response is None else to.document_text(self._json(response), DataDown)
+
+    def sparse(self, max_lines: int, limit: int) -> tuple[int, list[SparseDocument]]:
+        """POST /documents/sparse (feature 066): how many there are and the first `limit`; (0, []) before 066."""
+        body = {"max_lines": max_lines, "per_page": limit}
+        response = self._request("POST", "/documents/sparse", body=body)
+        if response is None:
+            return 0, []
+        found = self._json(response)
+        if not isinstance(found, dict) or not isinstance(found.get("documents"), list):
+            raise DataDown(f"it answered sparse documents that aren't a page: {str(found)[:300]}")
+        total = found.get("total")
+        documents = [to.sparse_document(row, DataDown) for row in found["documents"]]
+        return (total if isinstance(total, int) else len(documents)), documents
 
     def courses(self, text: str, k: int) -> list[CourseMatch]:
         """POST /documents/search (feature 057); [] from a data without that route (before 057)."""

@@ -1,7 +1,7 @@
 """POST /documents/search (feature 057): the chunked documents whose course matches the words of a text; POST
 /documents/select (feature 062): the documents of a universe (parsed or chunked) that follow a selection; GET
 /documents/outlines (feature 065): the titles of each chunked document, in order; GET /documents/{sha256}/text (065):
-one chunked document to read. Read only.
+one chunked document to read; POST /documents/sparse (066): those with little text under each title. Read only.
 
 consultas asks the first with the question, to search only the chunks of the course the question names; the pipeline
 asks the second which documents it hands to chunking and embeddings (data chooses nothing: it answers)."""
@@ -21,6 +21,9 @@ from data.api.schemas import (
     FileSelection,
     OutlinePage,
     SelectedDocuments,
+    SparseDocument,
+    SparsePage,
+    SparseQuery,
     TextChunk,
     TextSection,
     error,
@@ -134,6 +137,35 @@ def text(documents: Documents, sha256: str) -> DocumentText:
         type=_text(row, "type"),
         sections=[_section(s) for s in (sections if isinstance(sections, list) else [])],
     )
+
+
+def _count(row: GraphRow, key: str) -> int:
+    value = row.get(key)
+    return value if isinstance(value, int) else 0
+
+
+@router.post("/sparse", responses={503: error(NEO4J_DOWN)})
+def sparse(documents: Documents, body: SparseQuery) -> SparsePage:
+    """The chunked documents with at least `min_sections` sections with a title and at most `max_lines` lines of text
+    under each title (a line longer than `width` characters counts as several, as it would wrap): forms filled with
+    titles only, the emptiest first, a page at a time. consultas answers with it «todos los documentos que solo tengan
+    títulos y un par de renglones» (feature 066)."""
+    rows = documents.sparse(body.max_lines, body.width, body.min_sections)
+    start = (body.page - 1) * body.per_page
+    found = [
+        SparseDocument(
+            sha256=str(row["sha256"]),
+            name=_text(row, "name"),
+            activity_code=_text(row, "activity_code"),
+            origin=_text(row, "origin"),
+            code=_text(row, "code"),
+            sections=_count(row, "sections"),
+            max_lines=_count(row, "max_lines"),
+            lines=_count(row, "lines"),
+        )
+        for row in rows[start : start + body.per_page]
+    ]
+    return SparsePage(total=len(rows), pages=-(-len(rows) // body.per_page), documents=found)
 
 
 def _selection(files: FileSelection) -> Selection:

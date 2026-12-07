@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { markCited, officialFileUrl, officialKind, previewSections, sectionTitle, viewKind } from "../src/viewer.js";
+import { answerDocuments, markCited, officialFileUrl, officialKind, previewSections, sectionTitle, viewKind } from "../src/viewer.js";
 
 test("un pdf y una imagen se ven tal cual; un Word, por su texto (065)", () => {
   assert.equal(viewKind("plan.PDF"), "pdf");
@@ -35,4 +35,17 @@ test("lo citado se marca por el id de su chunk", () => {
   const marked = markCited(sections, ["x:1"]);
   assert.deepEqual(marked[0].chunks.map((c) => c.cited), [false, true]);
   assert.equal(sectionTitle(sections[0]), "A › B");
+});
+
+test("answerDocuments puts first the documents the answer cites, each once", () => {
+  const sources = [
+    { sha256: "a", origin: "a.pdf", code: "1", activity: "A" },
+    { sha256: "b", origin: "b.pdf", code: "2" },
+    { sha256: "a", origin: "a.pdf", code: "1" },
+    { sha256: "c", origin: "c.pdf", code: "3" },
+    { sha256: "d", origin: "d.pdf", code: "4" },
+  ];
+  assert.deepEqual(answerDocuments("Ver [4] y [2, 1].", sources).map((d) => d.sha256), ["c", "b", "a"]);
+  assert.deepEqual(answerDocuments("Sin citas.", sources, 2).map((d) => d.sha256), ["a", "b"]);
+  assert.deepEqual(answerDocuments("[1]", sources)[0], { sha256: "a", name: "A", code: "1", origin: "a.pdf" });
 });

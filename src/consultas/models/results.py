@@ -6,7 +6,7 @@ from enum import StrEnum
 
 from .concepts import AttachmentUse, CourseMatch, LlmOptions, Source
 from .requests import Against
-from .similar import AttachmentSimilar
+from .similar import AttachmentSimilar, DocumentListing, DocumentOutline
 from .stored import QuestionProperties
 
 
@@ -29,6 +29,8 @@ class Answer:
     attachments: list[AttachmentUse] = field(default_factory=list)  # what each attachment searched with
     courses: list[CourseMatch] = field(default_factory=list)  # the documents it named: only theirs searched (057)
     similar: list[AttachmentSimilar] = field(default_factory=list)  # the documents most like each attachment (065)
+    documents: list[DocumentOutline] = field(default_factory=list)  # the documents the question named, to show (066)
+    listing: DocumentListing | None = None  # every document that follows what the question asked for (066)
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,8 @@ class Response:
     courses: list[CourseMatch]
     stored: QuestionProperties
     similar: list[AttachmentSimilar] = field(default_factory=list)
+    documents: list[DocumentOutline] = field(default_factory=list)
+    listing: DocumentListing | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,10 @@ class CitedChunk:
     text: str
     headings: list[str]
     pages: list[int]
+    sha256: str = ""  # its document (066; before, for an official chunk, the start of its id)
+    origin: str | None = None
+    code: str | None = None
+    activity: str | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +91,8 @@ class StoredQuestion:
     embeddings_experiment: str | None
     sources: list[CitedChunk] = field(default_factory=list)
     attachments: list[str] = field(default_factory=list)  # their names: the files themselves are never stored
+    titles: list[str] = field(default_factory=list)  # the outline of an attached document (066)
+    view: dict[str, object] | None = None  # what the answer showed (066): {documents, similar, listing}
 
 
 @dataclass(frozen=True)

@@ -31,6 +31,8 @@ class QuestionProperties(TypedDict):
     tipos_adjuntos: NotRequired[list[str]]
     caracteres_busqueda: NotRequired[int]  # of the texts the attachments searched with (pieces, descriptions)
     trozos_busqueda: NotRequired[int]  # how many texts they were
+    vista: NotRequired[str]  # JSON: the documents the answer showed (066): {documents, similar, listing}
+    titulos_adjuntos: NotRequired[list[str]]  # the outline of an attached document, normalized: its structure (066)
     documentos_curso: NotRequired[list[str]]  # the documents of the courses it named: only theirs searched (057)
     # A panel of a comparison (feature 060) only: what shows it again as it was answered.
     segundos_busqueda: NotRequired[float]
@@ -44,7 +46,8 @@ class CitationProperties(TypedDict):
 
     puntaje: float
     orden: int  # 1 is the best: the number the answer cites it with
-    # In a comparison (feature 060) only: what the search said of the chunk, to show the source as it was found.
+    # What the search said of the chunk, to show the source as it was found: in a comparison (060) and, since 066,
+    # in the chat (its document, to show it again when the chat is opened).
     sha256: NotRequired[str]
     origen: NotRequired[str]
     codigo: NotRequired[str]

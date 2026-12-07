@@ -24,7 +24,7 @@ from .concepts import (
     Turn,
 )
 from .results import ChatDetail, ChatSummary, Comparison, ComparisonSummary
-from .similar import DocumentOutline
+from .similar import DocumentOutline, DocumentText, SparseDocument
 
 
 class ConsultasError(Exception):
@@ -105,6 +105,18 @@ class Outlines(Protocol):
 
     def outlines(self) -> list[DocumentOutline]:
         """All of them, ordered by sha256 (data gives them a page at a time)."""
+        ...
+
+
+class Corpus(Outlines, Protocol):
+    """data: the corpus's documents as a whole (features 065 and 066)."""
+
+    def text(self, sha256: str) -> DocumentText | None:
+        """A chunked document read whole; None if it isn't chunked."""
+        ...
+
+    def sparse(self, max_lines: int, limit: int) -> tuple[int, list[SparseDocument]]:
+        """How many documents have at most `max_lines` lines of text under each title, and the first `limit`."""
         ...
 
 

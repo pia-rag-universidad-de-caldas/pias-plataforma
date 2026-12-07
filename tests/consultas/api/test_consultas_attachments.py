@@ -196,3 +196,104 @@ def test_documents_without_an_outline_in_data_are_ranked_by_their_content(
     found = client.post("/ask", json={"attachments": [attached("plan.pdf", PDF)]}).json()
     assert [d["code"] for d in found["similar"][0]["documents"]] == ["b", "d"]
     assert {s["code"] for s in found["sources"]} == {"b", "d"}
+
+
+# Feature 066: a question about documents rather than about what they say.
+
+
+def test_documents_with_only_titles_are_listed_without_the_llm(client: TestClient, fake: FakeModules) -> None:
+    fake.sparse = [
+        {
+            "sha256": "e" * 64,
+            "name": None,
+            "origin": "x/2025-01-24-07.58.25.000000_Etica.doc",
+            "code": "020055",
+            "sections": 4,
+            "max_lines": 1,
+            "lines": 2,
+        },
+    ]
+    question = "dame todos los documentos que solo tengan títulos y un par o menos de renglones"
+    found = client.post("/ask", json={"question": question}).json()
+    assert found["listing"]["kind"] == "sparse" and found["listing"]["total"] == 1
+    assert [d["code"] for d in found["listing"]["documents"]] == ["020055"]
+    assert "Encontré 1 documento con títulos con 2 renglones o menos" in found["answer"]
+    assert "1. Etica.doc · PIAA 020055" in found["answer"]
+    assert found["found"] is True and found["model"] is None and not sent(fake, "/llm/chat")
+    [request] = sent(fake, "/data/documents/sparse")
+    assert isinstance(request, dict) and request["max_lines"] == 2
+
+
+def test_a_document_named_by_its_piaa_is_shown_and_answered_from(client: TestClient, fake: FakeModules) -> None:
+    fake.outlines = [_outline("a", "Objetivos"), _outline("b", "Objetivos")]
+    fake.outlines[0]["code"] = "014352"
+    fake.hits = [_from("a", "a1", 0.9)]
+    found = client.post("/ask", json={"question": "¿de qué trata el PIAA 014352?"}).json()
+    assert [d["code"] for d in found["documents"]] == ["014352"]
+    assert found["similar"] == []
+    [search] = sent(fake, "/data/vectors/search")
+    assert isinstance(search, dict) and search["sha256s"] == ["a" * 64]
+
+
+def test_the_documents_like_a_named_one_leave_out_its_own_versions(client: TestClient, fake: FakeModules) -> None:
+    fake.outlines = [_outline("a", "Objetivos", "Evaluación"), _outline("b", "Objetivos", "Evaluación"), _outline("c")]
+    fake.outlines[0]["code"] = "014352"
+    fake.texts = {
+        "a" * 64: {"sha256": "a" * 64, "sections": [{"headings": ["Objetivos"], "chunks": [{"text": "Leer."}]}]}
+    }
+    fake.hits = [_from("a", "a1", 0.9), _from("b", "b1", 0.8)]
+    found = client.post("/ask", json={"question": "¿hay documentos parecidos al PIAA 014352?"}).json()
+    [similar] = found["similar"]
+    assert [d["code"] for d in similar["documents"]] == ["b"]
+    assert similar["documents"][0]["scores"]["structure"] == 1.0
+
+
+def test_a_later_question_lists_the_documents_with_the_structure_of_the_one_attached(
+    client: TestClient, fake: FakeModules
+) -> None:
+    fake.preview = {
+        **fake.preview,
+        "sections": [
+            {"headings": ["Objetivos"], "text": "Uno.", "pages": [1]},
+            {"headings": ["Evaluación"], "text": "Dos.", "pages": [1]},
+        ],
+    }
+    fake.outlines = [_outline("a", "Objetivos", "Evaluación"), _outline("b", "Justificación")]
+    first = client.post("/ask", json={"attachments": [attached("plan.pdf", PDF)]}).json()
+    later = client.post("/ask", json={"question": "dame los que tengan la misma estructura", "chat": first["chat"]})
+    listing = later.json()["listing"]
+    assert listing["kind"] == "structure" and [d["code"] for d in listing["documents"]] == ["a"]
+
+
+def test_a_document_asked_to_be_seen_is_answered_with_its_name_when_nothing_of_it_is_found(
+    client: TestClient, fake: FakeModules
+) -> None:
+    fake.outlines = [_outline("a", "Objetivos")]
+    fake.outlines[0]["code"] = "014352"
+    found = client.post("/ask", json={"question": "muéstrame el PIAA 014352"}).json()
+    assert found["answer"].startswith("Aquí está A (PIAA 014352)") and found["found"] is True
+    assert not sent(fake, "/llm/chat")
+
+
+def test_asking_for_a_document_shows_it_without_the_llm(client: TestClient, fake: FakeModules) -> None:
+    fake.outlines = [_outline("a", "Objetivos")]
+    fake.outlines[0]["origin"] = "2026/x/2026-06-13-08.25.14.000000_9924G8F-BasesDatosRelacionales-v2.pdf"
+    fake.hits = [_from("a", "a1", 0.9)]
+    found = client.post("/ask", json={"question": "dame el pia de base de datos relacionales"}).json()
+    assert [d["sha256"] for d in found["documents"]] == ["a" * 64]
+    assert found["answer"].startswith("Aquí está A") and found["sources"] == []
+    assert not sent(fake, "/llm/chat")
+
+
+def test_a_chat_opened_again_has_what_its_answers_showed(client: TestClient, fake: FakeModules) -> None:
+    fake.outlines = [_outline("a", "Objetivos")]
+    fake.outlines[0]["code"] = "014352"
+    fake.hits = [_from("a", "a1", 0.9)]
+    shown = client.post("/ask", json={"question": "muéstrame el PIAA 014352"}).json()
+    asked = client.post("/ask", json={"question": "¿de qué trata el PIAA 014352?", "chat": shown["chat"]}).json()
+    assert asked["sources"]
+    stored = {q["question"]: q for q in client.get(f"/chats/{shown['chat']}").json()["questions"]}
+    first, second = stored["muéstrame el PIAA 014352"], stored["¿de qué trata el PIAA 014352?"]
+    assert [d["code"] for d in first["view"]["documents"]] == ["014352"]
+    [source] = second["sources"]
+    assert (source["sha256"], source["origin"], source["code"]) == ("a" * 64, "a.pdf", "a")

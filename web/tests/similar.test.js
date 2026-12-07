@@ -48,3 +48,8 @@ test("las cifras de un documento parecido van en porcentaje (chat, 065)", () => 
   );
   assert.equal(scoresLine(undefined), "combinado 0 % (contenido 0 % · estructura 0 %)");
 });
+
+test("documentTitle names a document without course by its file, without the upload date", () => {
+  const doc = { sha256: "s", name: null, code: "014352", origin: "2025/01_Enero/Semana_04/014352/2025-01-24-07.58.25.000000_Teoria.docx" };
+  assert.equal(documentTitle(doc), "Teoria.docx · PIAA 014352");
+});

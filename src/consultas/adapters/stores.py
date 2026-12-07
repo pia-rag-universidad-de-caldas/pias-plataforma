@@ -50,7 +50,7 @@ class GraphChatStore:
 
     def history(self, id: str, turns: int) -> list[Turn]:
         questions = self._questions(id, sources=False)
-        return [Turn(q.question, q.answer) for q in questions[-turns:]] if turns > 0 else []
+        return [Turn(q.question, q.answer, q.titles) for q in questions[-turns:]] if turns > 0 else []
 
     def save(self, batch: GraphBatch) -> None:
         self._data.save(batch)

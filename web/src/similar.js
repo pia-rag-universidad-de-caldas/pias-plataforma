@@ -2,6 +2,7 @@
 // documento (pdf, docx, doc) o la foto o el escaneo de uno; una imagen que no es de un documento vuelve con 422.
 
 import { DOCUMENT_TYPES, extension } from "./files.js";
+import { plainFileName } from "./format.js";
 
 export const SIMILAR_IMAGE_TYPES = ["png", "jpg", "jpeg", "webp", "tiff", "tif", "bmp"]; // consultas: SIMILAR_IMAGE_TYPES
 export const MAX_SIMILAR_BYTES = 20 * 1024 * 1024; // consultas: MAX_SIMILAR_BYTES
@@ -54,7 +55,7 @@ export function barWidth(score) {
 
 /** "BIOQUÍMICA · PIAA 020055" o el archivo si no tiene curso. */
 export function documentTitle(document) {
-  const name = document.name || document.origin || document.sha256;
+  const name = document.name || plainFileName(document.origin) || document.sha256;
   return document.code ? `${name} · PIAA ${document.code}` : name;
 }
 

@@ -86,6 +86,8 @@ class FakeModules:
     coverage: dict[str, tuple[int, int]] = field(default_factory=dict)  # vector property → (done, total)
     failing_llm_models: set[str] = field(default_factory=set)  # POST /llm/chat with them: 503 (not downloaded)
     outlines: list[Row] = field(default_factory=list)  # GET /data/documents/outlines (feature 065), one page each 1
+    sparse: list[Row] = field(default_factory=list)  # POST /data/documents/sparse (feature 066)
+    texts: dict[str, Row] = field(default_factory=dict)  # GET /data/documents/{sha256}/text (feature 066)
 
     # data
 
@@ -133,6 +135,13 @@ class FakeModules:
         if request.method == "GET" and parts == ["progress", "embeddings"]:
             done, total = self.coverage.get(request.url.params["property"], (0, 10))
             return httpx.Response(200, json={"total": total, "done": done, "missing": total - done, "page": 1})
+        if request.method == "POST" and parts == ["documents", "sparse"]:
+            shown = self.sparse[: body["per_page"]]
+            return httpx.Response(200, json={"total": len(self.sparse), "pages": 1, "documents": shown})
+        if request.method == "GET" and len(parts) == 3 and parts[0] == "documents" and parts[2] == "text":
+            if parts[1] not in self.texts:
+                return httpx.Response(404, json={"detail": "not chunked"})
+            return httpx.Response(200, json=self.texts[parts[1]])
         if request.method == "GET" and parts == ["documents", "outlines"]:
             page = int(request.url.params.get("page", "1"))
             found = self.outlines[page - 1 : page]

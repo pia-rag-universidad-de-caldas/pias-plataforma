@@ -2,6 +2,7 @@
 a server that already runs, and the most similar official documents, in Spanish. It starts nothing."""
 
 import argparse
+import re
 import sys
 from collections.abc import Mapping
 from typing import TextIO
@@ -18,6 +19,12 @@ MATCH_WIDTH = 160  # characters of a similar chunk shown
 KINDS = {"documento": "documento", "imagen": "imagen de documento"}
 
 
+def _file_name(origin: Json) -> str:
+    """The file's name without folders nor the corpus's date prefix ("2025-01-24-07.58.25.000000_")."""
+    name = str(origin or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return re.sub(r"^\d{4}-\d{2}-\d{2}-[\d.]+_", "", name)
+
+
 def _score(value: Json) -> str:
     return f"{value:.2f}" if isinstance(value, (int, float)) else "-"
 
@@ -27,7 +34,7 @@ def document_line(number: int, document: Mapping[str, Json]) -> str:
     scores = document.get("scores")
     scores = scores if isinstance(scores, Mapping) else {}
     facts = [
-        str(document.get("name") or "(curso sin nombre)"),
+        str(document.get("name") or _file_name(document.get("origin")) or "(sin nombre)"),
         f"PIAA {document['code']}" if document.get("code") else "",
         str(document.get("origin") or document.get("sha256") or ""),
         f"combinado {_score(scores.get('combined'))} (contenido {_score(scores.get('content'))}"

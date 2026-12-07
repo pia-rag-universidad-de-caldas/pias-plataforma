@@ -1111,3 +1111,7 @@ button.chip {
     height: min(900px, 120vh);
   }
 }
+
+/* 066: una lista larga de documentos (todos los que cumplen algo) se recorre sin empujar el chat */
+.similar-in-chat ol.long-list { max-height: 18rem; overflow-y: auto; }
+.viewer-text p { overflow-wrap: anywhere; }

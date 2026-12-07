@@ -1,7 +1,7 @@
 """What lives in memory while a question is answered: the chunks found, the vector of the question, the messages to the
 LLM and its reply, and the active configuration."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 
@@ -157,6 +157,7 @@ class Turn:
 
     question: str
     answer: str
+    titles: list[str] = field(default_factory=list)  # the outline of a document attached to it (066), normalized
 
 
 class ConfigOrigin(StrEnum):

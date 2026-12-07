@@ -21,6 +21,8 @@ from consultas.models import (
     AttachmentUse,
     ConfigOrigin,
     CourseMatch,
+    DocumentListing,
+    DocumentOutline,
     PanelAnswer,
     PanelStatus,
     SimilarOrder,
@@ -138,6 +140,8 @@ class AnswerView:
     attachments: list[AttachmentUse] = field(default_factory=list)  # what each one searched with
     courses: list[CourseMatch] = field(default_factory=list)  # the documents of the courses it named (feature 057)
     similar: list[AttachmentSimilar] = field(default_factory=list)  # the documents most like each attachment (065)
+    documents: list[DocumentOutline] = field(default_factory=list)  # the documents the question named, to show (066)
+    listing: DocumentListing | None = None  # every document that follows what the question asked for (066)
 
 
 @dataclass(frozen=True)

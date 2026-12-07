@@ -134,3 +134,27 @@ def test_a_chunked_document_is_read_with_its_sections_and_chunks(data_client: Da
 
 def test_a_document_that_isnt_chunked_has_no_text(data_client: DataClient) -> None:
     assert data_client([]).get("/documents/x/text").status_code == 404
+
+
+SPARSE = {
+    "sha256": "b" * 64,
+    "name": None,
+    "activity_code": None,
+    "origin": "2024/x/plantilla.docx",
+    "code": "011111",
+    "sections": 3,
+    "max_lines": 2,
+    "lines": 3,
+}
+
+
+def test_sparse_documents_come_a_page_at_a_time(data_client: DataClient) -> None:
+    rows = [SPARSE, {**SPARSE, "sha256": "c" * 64}, {**SPARSE, "sha256": "d" * 64}]
+    answer = data_client(rows).post("/documents/sparse", json={"max_lines": 2, "per_page": 2, "page": 2})
+    assert answer.status_code == 200
+    assert answer.json() == {"total": 3, "pages": 2, "documents": [{**SPARSE, "sha256": "d" * 64}]}
+
+
+@pytest.mark.parametrize("body", [{"max_lines": -1}, {"width": 5}, {"min_sections": 0}, {"other": 1}])
+def test_a_sparse_query_out_of_range_is_422(data_client: DataClient, body: dict[str, int]) -> None:
+    assert data_client([]).post("/documents/sparse", json=body).status_code == 422

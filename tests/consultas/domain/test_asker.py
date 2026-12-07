@@ -178,6 +178,9 @@ def test_without_a_chunk_over_min_score_the_llm_is_not_called(ports: Ports) -> N
     assert ports.generator.calls == [] and answer.seconds.answer == 0.0
 
 
+DOCUMENT = {"sha256": "a" * 64, "origen": "2024/x.pdf", "codigo": "020055"}  # the cited chunk's, to show it (066)
+
+
 def test_an_answer_is_stored_with_its_chat_and_citations(ports: Ports) -> None:
     ports.retriever.hits = [source("f1", 0.8), source("f2", 0.6)]
     answer = ports.asker().ask(Question("¿Cómo se evalúa?"))
@@ -192,8 +195,8 @@ def test_an_answer_is_stored_with_its_chat_and_citations(ports: Ports) -> None:
         if link.type is GraphRelation.RESPONDIDA_CON
     ]
     assert cited == [
-        (GraphLabel.FRAGMENTOS, "f1", {"puntaje": 0.8, "orden": 1}),
-        (GraphLabel.FRAGMENTOS, "f2", {"puntaje": 0.6, "orden": 2}),
+        (GraphLabel.FRAGMENTOS, "f1", {"puntaje": 0.8, "orden": 1, **DOCUMENT}),
+        (GraphLabel.FRAGMENTOS, "f2", {"puntaje": 0.6, "orden": 2, **DOCUMENT}),
     ]  # fmt: skip
 
 

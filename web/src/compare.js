@@ -3,7 +3,7 @@
 // pestañas: «Comparar» y «Experimentos» (experiments.js: lanzar y seguir el pipeline `experimentos`); en pantalla ancha
 // Experimentos también se abre como columna al lado de los paneles.
 
-import { answerBody, fromAnswer } from "./answer.js";
+import { answerBody, fromAnswer } from "./answer.js?v=067";
 import { h, replace } from "./dom.js";
 import { attachmentProblems, toAttachment } from "./files.js";
 import { createExperiments } from "./experiments.js";

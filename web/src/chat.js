@@ -1,6 +1,6 @@
 // Pantalla de chat (052): conversaciones de /consultas, preguntar con adjuntos y cada respuesta con sus fuentes.
 
-import { answerBody, fromAnswer as answerTurn } from "./answer.js";
+import { answerBody, fromAnswer as answerTurn } from "./answer.js?v=067";
 import { h, replace } from "./dom.js";
 import { attachmentProblems, toAttachment } from "./files.js";
 import { dateTime } from "./format.js";
@@ -56,9 +56,13 @@ function fromStored(stored) {
     attachments: stored.attachments ?? [],
     answer: stored.answer,
     sources: [...(stored.sources ?? [])].sort((a, b) => a.order - b.order),
-    found: (stored.sources ?? []).length > 0,
+    found: (stored.sources ?? []).length > 0 || Boolean(stored.view),
     model: stored.llm_model,
     created: stored.created,
+    // 066: lo que mostró la respuesta, para verlo otra vez (los adjuntos no: el navegador ya no tiene el archivo)
+    documents: stored.view?.documents ?? [],
+    similar: stored.view?.similar ?? [],
+    listing: stored.view?.listing ?? null,
   };
 }
 

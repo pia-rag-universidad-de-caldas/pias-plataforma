@@ -95,3 +95,59 @@ class SimilarResult:
     documents: list[SimilarDocument]
     model: str  # the embeddings model of the content
     seconds: SimilarSeconds
+
+
+# Feature 066: a document the question names, read whole; and the documents that follow a structure.
+
+
+@dataclass(frozen=True)
+class SectionText:
+    headings: list[str]
+    texts: list[str]  # its chunks' text, in order
+
+
+@dataclass(frozen=True)
+class DocumentText:
+    """A chunked document of the corpus, read whole (GET /data/documents/{sha256}/text)."""
+
+    sha256: str
+    name: str | None
+    origin: str | None
+    code: str | None
+    sections: list[SectionText]
+
+
+@dataclass(frozen=True)
+class SparseDocument:
+    """A chunked document with little text under each title (POST /data/documents/sparse)."""
+
+    sha256: str
+    name: str | None
+    origin: str | None
+    code: str | None
+    sections: int
+    max_lines: int
+
+
+class ListingKind(StrEnum):
+    SPARSE = "sparse"  # little text under each title
+    STRUCTURE = "structure"  # the same titles as a document
+
+
+@dataclass(frozen=True)
+class ListedDocument:
+    sha256: str
+    name: str | None
+    origin: str | None
+    code: str | None
+    detail: str  # why it is in the list, in Spanish
+
+
+@dataclass(frozen=True)
+class DocumentListing:
+    """Every document that follows a structure the question asked for (feature 066): exact, from data, no LLM."""
+
+    kind: ListingKind
+    criteria: str  # in Spanish: what they follow
+    total: int
+    documents: list[ListedDocument]  # at most MAX_LISTED

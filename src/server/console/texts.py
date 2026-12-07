@@ -228,6 +228,12 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "Cada documento chunkeado con su curso, su archivo, su PIAA y el último título de cada sección, en orden. Es "
         "lo que usa consultas para comparar la estructura de un documento subido (065).",
     ),
+    ("data", "POST", "/documents/sparse"): Text(
+        "documentos casi vacíos",
+        "Los documentos chunkeados con poco texto bajo cada título (max_lines renglones o menos; un renglón más largo "
+        "que width caracteres cuenta como varios): formatos llenos solo de títulos, el más vacío primero. El chat lo "
+        "usa para «dame todos los documentos que solo tengan títulos y un par de renglones» (066).",
+    ),
     ("data", "GET", "/documents/{sha256}/text"): Text(
         "leer un documento",
         "Un documento chunkeado para leerlo: su curso, su archivo, su PIAA y sus secciones con el texto de sus "

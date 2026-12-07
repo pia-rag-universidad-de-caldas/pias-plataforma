@@ -45,3 +45,25 @@ export function markCited(sections, cited = []) {
 export function sectionTitle(section) {
   return (section.headings ?? []).filter(Boolean).join(" › ");
 }
+
+/**
+ * Los documentos de una respuesta (066), para que siempre haya al menos uno que ver: primero los que cita el texto
+ * ("[3]" antes que "[1]" si así los cita), después los de las demás fuentes; cada documento una vez, hasta `most`.
+ */
+export function answerDocuments(answer, sources, most = 3) {
+  const order = [];
+  for (const match of String(answer ?? "").matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+    for (const number of match[1].split(",")) order.push(Number(number) - 1);
+  }
+  sources.forEach((_, index) => order.push(index));
+  const seen = new Set();
+  const documents = [];
+  for (const index of order) {
+    const source = sources[index];
+    if (!source?.sha256 || seen.has(source.sha256)) continue;
+    seen.add(source.sha256);
+    documents.push({ sha256: source.sha256, name: source.activity ?? null, code: source.code ?? null, origin: source.origin ?? null });
+    if (documents.length >= most) break;
+  }
+  return documents;
+}

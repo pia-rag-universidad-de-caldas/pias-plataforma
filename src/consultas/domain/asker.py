@@ -14,10 +14,11 @@ Where it searches (`against`): the official chunks with the active model, the of
 """
 
 import base64
+import json
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 
 from common.clock import now
 from consultas.config import (
@@ -27,10 +28,13 @@ from consultas.config import (
     DESCRIBE_PROMPT,
     FINISHED_EXPERIMENT,
     MAX_COURSE_DOCUMENTS,
+    MAX_LISTED,
+    MAX_PIECES,
     MAX_SEARCH,
     MAX_TEXTS,
     NOT_FOUND,
     SIMILAR_IN_CHAT,
+    STRUCTURE_MATCH,
 )
 from consultas.models import (
     Against,
@@ -44,9 +48,14 @@ from consultas.models import (
     ConfigStore,
     Conflict,
     ConsultasConfig,
+    Corpus,
     CourseMatch,
+    DocumentListing,
+    DocumentOutline,
     Generator,
     InvalidQuestion,
+    ListedDocument,
+    ListingKind,
     LlmModel,
     LlmOptions,
     Message,
@@ -56,6 +65,7 @@ from consultas.models import (
     PreparedAttachment,
     PreviewedDocument,
     Previewer,
+    PreviewSection,
     Question,
     QuestionProperties,
     QuestionVector,
@@ -64,6 +74,7 @@ from consultas.models import (
     Role,
     Seconds,
     Source,
+    SparseDocument,
     Turn,
     Vectors,
     Vision,
@@ -72,9 +83,17 @@ from consultas.models import (
 from .active_config import resolve
 from .attachments import budgets, check, merged, pieces, spread, vision_model
 from .courses import named, rerank, topic
-from .prompt import messages, with_attachments
+from .intents import (
+    mentions_document,
+    named_documents,
+    same_structure,
+    shows_only,
+    sparse_lines,
+    wants_similar,
+)
+from .prompt import listing_text, messages, shown_text, with_attachments
 from .records import question_batch
-from .similarity import document_titles, guessed_titles, outline, ranked
+from .similarity import document_label, document_titles, guessed_titles, outline, ranked, structure
 
 
 def _new_id() -> str:
@@ -93,6 +112,43 @@ class Found:
     models: list[LlmModel] = field(default_factory=list)  # what llm said of its models, if it was asked
     courses: list[CourseMatch] = field(default_factory=list)  # the documents the question named: only theirs searched
     similar: list[AttachmentSimilar] = field(default_factory=list)  # the documents most like each attachment (065)
+    documents: list[DocumentOutline] = field(default_factory=list)  # the documents the question named (066)
+    listing: DocumentListing | None = None  # every document that follows what the question asked for (066)
+    titles: list[str] = field(default_factory=list)  # the outline of the attached document: kept for the next turn
+
+
+def _jsonable(value: object) -> object:
+    """Dataclasses as dicts, inside lists and dicts too: what json.dumps can write."""
+    if is_dataclass(value) and not isinstance(value, type):
+        return asdict(value)
+    if isinstance(value, list):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    return value
+
+
+def _lines(count: int) -> str:
+    return f"{count} renglón" if count == 1 else f"{count} renglones"
+
+
+def _sparse_listing(lines: int, total: int, documents: Sequence[SparseDocument]) -> DocumentListing:
+    criteria = (
+        "solo títulos, sin texto debajo de ninguno"
+        if lines == 0
+        else f"títulos con {_lines(lines)} o menos de texto debajo de cada uno"
+    )
+    listed = [
+        ListedDocument(
+            d.sha256,
+            d.name,
+            d.origin,
+            d.code,
+            f"{d.sections} títulos · a lo sumo {_lines(d.max_lines)} bajo uno",
+        )
+        for d in documents
+    ]
+    return DocumentListing(ListingKind.SPARSE, criteria, total, listed)
 
 
 def _b64(content: bytes) -> str:
@@ -118,6 +174,7 @@ class Asker:
     previewer: Previewer | None = None  # parsing: without it a document can't be attached
     vision: Vision | None = None  # llm's models: without it an image can't be attached
     outlines: Outlines | None = None  # data's titles of every document: without it, no ranking of similar documents
+    corpus: Corpus | None = None  # data's documents whole (066): without it, no named documents nor lists
     clock: Callable[[], float] = time.monotonic
     new_id: Callable[[], str] = _new_id
     today: Callable[[], str] = field(default=now)
@@ -181,6 +238,7 @@ class Asker:
         attachments: Sequence[Attachment] = (),
         earlier: Sequence[str] = (),
         prepared: Prepared | None = None,
+        earlier_titles: Sequence[str] = (),
     ) -> Found:
         """The chunks closest to the question (and to its attachments), best first, without the final LLM and without
         min_score: what was found. An official question that names a course searches only its documents
@@ -194,7 +252,8 @@ class Asker:
         if not read_now.items:
             vector, index, experiment = self._vector(text, against)
             if not laboratory:
-                return self._official(text, vector, wanted, earlier)
+                about = self._about_documents(text, vector, wanted, earlier_titles)
+                return about if about is not None else self._official(text, vector, wanted, earlier)
             return Found(vector, self.retriever.search(index, vector.vector, wanted, experiment), experiment)
         vector, index, experiment = self._vector(text if text.strip() else ATTACHMENT_QUESTION, against)
         kinds = [item.kind for item in read_now.items]
@@ -217,7 +276,86 @@ class Asker:
             # what is cited comes from the most similar documents: the template text every PIAA shares matches any
             # attached plan just as well, and it isn't what makes one document like another (feature 065)
             sources = merged([[s for s in found if s.sha256 in closest] for found in asked + pieces_found], wanted)
-        return Found(vector, sources, experiment, uses, sent, list(read_now.models), similar=similar)
+        titles = next((outline(r.titles) for r in read if r.titles), [])
+        listing = None
+        if not laboratory and titles and same_structure(text):
+            listing = self._same_structure(titles, read_now.items[0].attachment.name)
+        return Found(
+            vector,
+            sources,
+            experiment,
+            uses,
+            sent,
+            list(read_now.models),
+            similar=similar,
+            listing=listing,
+            titles=titles,
+        )
+
+    def _about_documents(
+        self, text: str, vector: QuestionVector, k: int, earlier_titles: Sequence[str]
+    ) -> Found | None:
+        """A question about documents rather than about what they say (feature 066): every document with little text
+        under each title, every one with the structure of the document attached before in the chat, or the documents
+        it names (to show them; and the documents like them, if it asks). None: an ordinary question."""
+        if self.corpus is None:
+            return None
+        lines = sparse_lines(text)
+        if lines is not None:
+            total, documents = self.corpus.sparse(lines, MAX_LISTED)
+            return Found(vector, [], None, listing=_sparse_listing(lines, total, documents))
+        if same_structure(text) and earlier_titles:
+            return Found(vector, [], None, listing=self._same_structure(earlier_titles, "el documento que adjuntó"))
+        if not mentions_document(text):
+            return None
+        corpus = self.corpus.outlines()
+        named = named_documents(text, corpus)
+        if not named:
+            return None
+        chosen = {d.sha256 for d in named}
+        similar = self._like_named(named[0], vector, corpus, chosen) if wants_similar(text) else []
+        if shows_only(text) and not similar:  # «dame el pia de...»: it is shown, nothing to answer about it
+            return Found(vector, [], None, documents=named)
+        sources = self.retriever.search(vector.index, vector.vector, k, None, list(chosen))
+        return Found(vector, sources, None, similar=similar, documents=named)
+
+    def _like_named(
+        self, document: DocumentOutline, vector: QuestionVector, corpus: Sequence[DocumentOutline], named: set[str]
+    ) -> list[AttachmentSimilar]:
+        """The official documents most like one of the corpus (feature 066), as an attached one (065): its own
+        text in pieces searches, its titles give its structure; its own versions (those named) aren't counted."""
+        if self.corpus is None:
+            return []
+        read = self.corpus.text(document.sha256)
+        if read is None:
+            return []
+        sections = [PreviewSection(s.headings, "\n".join(s.texts)) for s in read.sections]
+        texts = spread(pieces(sections, vector.max_tokens), MAX_PIECES // 2)
+        searches: list[list[Source]] = []
+        for start in range(0, len(texts), MAX_TEXTS):
+            found = self.vectors.texts(texts[start : start + MAX_TEXTS], vector.model, vector.max_tokens)
+            searches += [
+                [s for s in self.retriever.search(vector.index, v, SIMILAR_IN_CHAT * 10) if s.sha256 not in named]
+                for v in found.vectors
+            ]
+        others = [o for o in corpus if o.sha256 not in named]
+        documents = ranked(outline(document.headings), others, searches, SIMILAR_IN_CHAT)
+        name = document_label(document.name, document.origin, document.sha256)
+        return [AttachmentSimilar(name, documents)]
+
+    def _same_structure(self, titles: Sequence[str], of: str) -> DocumentListing | None:
+        """Every chunked document whose outline is like `titles` (STRUCTURE_MATCH or more), the closest first."""
+        if self.corpus is None:
+            return None
+        scored = [(structure(titles, outline(o.headings)), o) for o in self.corpus.outlines()]
+        close = sorted(((s, o) for s, o in scored if s >= STRUCTURE_MATCH), key=lambda p: (-p[0], p[1].sha256))
+        listed = [
+            ListedDocument(o.sha256, o.name, o.origin, o.code, f"estructura {round(s * 100)} %")
+            for s, o in close[:MAX_LISTED]
+        ]
+        least = round(STRUCTURE_MATCH * 100)
+        criteria = f"la misma estructura de títulos que {of} (parecido de estructura de {least} % o más)"
+        return DocumentListing(ListingKind.STRUCTURE, criteria, len(close), listed)
 
     def _similar(self, read: Sequence[_Read], searches: Sequence[list[Source]]) -> list[AttachmentSimilar]:
         """For each attachment, the official documents most like it by content and structure (feature 065), over
@@ -307,15 +445,20 @@ class Asker:
         k = question.k if question.k is not None else active.k
         started = self.clock()
         earlier = [turn.question for turn in history]
-        found = self.search(question.text, k, question.against, question.attachments, earlier, prepared)
+        titles = next((turn.titles for turn in reversed(history) if turn.titles), [])
+        found = self.search(question.text, k, question.against, question.attachments, earlier, prepared, titles)
         searched = self.clock()
         cited = [s for s in found.sources if s.score >= active.min_score]
         asked = question.text if question.text.strip() else ATTACHMENT_QUESTION
         model: str | None = None
         text = NOT_FOUND
-        if cited:
+        if found.listing is not None:  # a list of documents: exact, from data; no LLM to get a count wrong
+            cited, text = [], listing_text(found.listing)
+        elif found.documents and not cited and not found.similar:  # it asked to see them: there they are (066)
+            text = shown_text(found.documents)
+        elif cited:
             images = found.images if self._sees(found, question.llm) else ()
-            prompt = with_attachments(asked, found.attachments, found.similar)
+            prompt = with_attachments(asked, found.attachments, found.similar, found.documents)
             reply = self.generator.chat(messages(active.prompt, history, cited, prompt, images), question.llm)
             model, text = reply.model, reply.content
         answered = self.clock()
@@ -331,26 +474,33 @@ class Asker:
             "segundos": round(seconds.search + seconds.answer, 3),
             "laboratorio": question.laboratory,
             "experimento_embedding": found.experiment,
-            "encontrada": bool(cited),
+            "encontrada": bool(cited) or found.listing is not None or bool(found.documents),
         }
         if found.attachments:  # their names and types, never their content
             stored["adjuntos"] = [use.name for use in found.attachments]
             stored["tipos_adjuntos"] = [use.mime for use in found.attachments]
             stored["caracteres_busqueda"] = sum(use.characters for use in found.attachments)
             stored["trozos_busqueda"] = sum(use.pieces for use in found.attachments)
+        if found.documents or found.similar or found.listing is not None:  # to show them again in the chat (066)
+            shown = {"documents": found.documents, "similar": found.similar, "listing": found.listing}
+            stored["vista"] = json.dumps(_jsonable(shown), ensure_ascii=False)
+        if found.titles:  # its structure, so a later question can ask for the documents like it (066)
+            stored["titulos_adjuntos"] = found.titles
         if found.courses:  # the documents of the courses it named: only theirs were searched (feature 057)
             stored["documentos_curso"] = [c.sha256 for c in found.courses]
         return Response(
             text,
             cited,
             model,
-            bool(cited),
+            bool(cited) or found.listing is not None or bool(found.documents),
             seconds,
             question.laboratory,
             found.attachments,
             found.courses,
             stored,
             found.similar,
+            found.documents,
+            found.listing,
         )
 
     def ask(self, question: Question) -> Answer:
@@ -372,4 +522,6 @@ class Asker:
             response.attachments,
             response.courses,
             response.similar,
+            response.documents,
+            response.listing,
         )

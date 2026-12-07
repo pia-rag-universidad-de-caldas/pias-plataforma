@@ -43,6 +43,11 @@ export function fileName(path) {
   return parts[parts.length - 1];
 }
 
+/** El nombre de un archivo del corpus sin carpetas ni la fecha de subida delante ("2025-01-24-07.58.25.000000_"). */
+export function plainFileName(path) {
+  return fileName(path).replace(/^\d{4}-\d{2}-\d{2}-[\d.]+_/, "");
+}
+
 /**
  * El texto de una respuesta en trozos: {text} y {cite: n} por cada "[n]" (también "[2][3]" y "[2, 3]") con n entre 1
  * y `count` (las fuentes que hay). Un número fuera de rango queda como texto.

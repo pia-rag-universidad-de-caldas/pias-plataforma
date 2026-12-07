@@ -19,6 +19,7 @@ from consultas.models import (
     CourseMatch,
     Coverage,
     DocumentOutline,
+    DocumentText,
     EmbeddingModel,
     EmbeddingsExperiment,
     EmbeddingsRun,
@@ -33,7 +34,9 @@ from consultas.models import (
     QuestionVector,
     Reply,
     Seconds,
+    SectionText,
     Source,
+    SparseDocument,
     StoredQuestion,
     TextVectors,
 )
@@ -226,6 +229,46 @@ def outline(raw: Json, error: type[ModuleDown]) -> DocumentOutline:
     )
 
 
+def document_text(raw: Json, error: type[ModuleDown]) -> DocumentText:
+    """A document of GET /data/documents/{sha256}/text (feature 066)."""
+    body = _object(raw, "a document's text", error)
+    sha256 = text(body, "sha256")
+    if sha256 is None:
+        raise error(f"it answered a document's text without its sha256: {str(raw)[:300]}")
+    sections = body.get("sections")
+    found: list[SectionText] = []
+    for section in sections if isinstance(sections, list) else []:
+        part = _object(section, "a section of a document", error)
+        chunks = part.get("chunks")
+        found.append(
+            SectionText(
+                texts(part, "headings"),
+                [
+                    t
+                    for c in (chunks if isinstance(chunks, list) else [])
+                    if (t := text(_object(c, "a chunk", error), "text"))
+                ],
+            )
+        )
+    return DocumentText(sha256, text(body, "name"), text(body, "origin"), text(body, "code"), found)
+
+
+def sparse_document(raw: Json, error: type[ModuleDown]) -> SparseDocument:
+    """A document of POST /data/documents/sparse (feature 066)."""
+    body = _object(raw, "a sparse document", error)
+    sha256 = text(body, "sha256")
+    if sha256 is None:
+        raise error(f"it answered a sparse document without its sha256: {str(raw)[:300]}")
+    return SparseDocument(
+        sha256,
+        text(body, "name"),
+        text(body, "origin"),
+        text(body, "code"),
+        integer(body, "sections") or 0,
+        integer(body, "max_lines") or 0,
+    )
+
+
 def chat(id: str, raw: Mapping[str, Json]) -> ChatSummary:
     created = text(raw, "creado_en") or ""
     return ChatSummary(
@@ -247,6 +290,8 @@ def stored_question(id: str, raw: Mapping[str, Json], sources: list[CitedChunk])
         embeddings_experiment=text(raw, "experimento_embedding"),
         sources=sources,
         attachments=texts(raw, "adjuntos"),
+        titles=texts(raw, "titulos_adjuntos"),
+        view=view(raw),
     )
 
 
@@ -261,7 +306,20 @@ def cited(id: str, label: str, link: Mapping[str, Json], chunk: Mapping[str, Jso
         text=text(found, "texto") or "",
         headings=texts(found, "encabezados"),
         pages=integers(found, "paginas"),
+        sha256=text(link, "sha256") or (id.split(":", 1)[0] if label == "FRAGMENTOS" and ":" in id else ""),
+        origin=text(link, "origen"),
+        code=text(link, "codigo"),
+        activity=text(link, "actividad"),
     )
+
+
+def view(raw: Mapping[str, Json]) -> dict[str, object] | None:
+    """What a stored answer showed (066), as it was stored; None if nothing or it can't be read."""
+    try:
+        found = json.loads(text(raw, "vista") or "null")
+    except json.JSONDecodeError:
+        return None
+    return found if isinstance(found, dict) else None
 
 
 def config(raw: Mapping[str, Json]) -> ConsultasConfig | None:

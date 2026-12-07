@@ -158,6 +158,39 @@ PIECE_K = 30  # chunks each piece searches (data gives at most MAX_SEARCH)
 MIN_DOCUMENT_CHARACTERS = 200
 CONTENT_WEIGHT = 0.7  # of the combined score; the rest is the structure's
 MAX_MATCHES = 3  # chunks shown per document: those most similar to the file
+# Feature 066: a question about a document, and about the structure of documents.
+SIMILAR_MIN = 0.5  # combined score: under it, no document is really like another (the answer says so)
+STRUCTURE_MATCH = 0.8  # structure score: «la misma estructura» takes the documents from here up
+SPARSE_LINES = 2  # «solo títulos y pocos renglones»: lines under each title if the question doesn't say how many
+MAX_LISTED = 500  # documents of a list shown (the answer says how many there are in all)
+MAX_NAMED_DOCUMENTS = 5  # versions of a document the question names by its file or its PIAA
+NAME_COVERAGE = 0.6  # of the words of a file's name a question must have to name it
+DOCUMENT_CUES = frozenset(
+    {
+        "documento",
+        "documentos",
+        "archivo",
+        "archivos",
+        "pia",
+        "pias",
+        "piaa",
+        "piaas",
+        "plan",
+        "planes",
+        "muestrame",
+        "muestra",
+        "mostrar",
+        "ver",
+        "verlo",
+        "previsualizar",
+        "abre",
+        "abrir",
+        "ensename",
+        "dame",
+        "trata",
+    }
+)
+SIMILAR_CUES = ("parecid", "similar", "semejan", "se parece", "parece")
 SIMILAR_IN_CHAT = 3  # in the chat, the documents most similar to each attached one: the LLM is told them, and
 #                       what is cited comes from them (the template text all PIAA share isn't the answer)
 OUTLINE_PAGE = 500  # documents per page when reading the outlines of the corpus (data's MAX_PER_PAGE)

@@ -34,10 +34,23 @@ _UPPER = "A-ZÁÉÍÓÚÜÑ"
 # in capitals after the numbering.
 _NUMBERED_TITLE = re.compile(rf"(?:^|\s)(?:[IVXLC]+|\d+(?:\.\d+)*)[.)]\s+((?:[{_UPPER}]{{2,}}\b\s*)+)")
 MAX_TITLE = 80  # characters of a line in capitals that is taken as a title
+# The upload date the corpus puts before a file's name: "2025-01-24-07.58.25.000000_".
+_DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}-[\d.]+_")
 
 
 def _extension(name: str) -> str:
     return name.rsplit(".", 1)[-1].lower() if "." in name else ""
+
+
+def file_name(origin: str | None) -> str:
+    """A file's name without its folders nor the corpus's date prefix: what names a document without its course."""
+    name = (origin or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return _DATE_PREFIX.sub("", name)
+
+
+def document_label(name: str | None, origin: str | None, sha256: str) -> str:
+    """How a document is named to a person: its course, or else its file's name, or else its sha256."""
+    return name or file_name(origin) or sha256
 
 
 def file_kind(file: Attachment) -> AttachmentKind:

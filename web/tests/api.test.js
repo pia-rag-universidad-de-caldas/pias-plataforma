@@ -29,6 +29,21 @@ test("ask posts the question as JSON to consultas", async () => {
   ]);
 });
 
+test("the image queries post to consultas and a picture's file comes from imagenes", async () => {
+  const fake = fakeFetch(200, { images: [] });
+  const api = createApi({ base: "http://h", fetch: fake.send });
+  await api.imageSearch({ text: "krebs", strategy: "direct", k: undefined });
+  await api.imageAsk({ image: { name: "a.png" }, strategy: "bridge", chat: null });
+  assert.deepEqual(
+    fake.calls.map((c) => [c.url, c.method, JSON.parse(c.body)]),
+    [
+      ["http://h/consultas/images/search", "POST", { text: "krebs", strategy: "direct" }],
+      ["http://h/consultas/images/ask", "POST", { image: { name: "a.png" }, strategy: "bridge" }],
+    ],
+  );
+  assert.equal(api.imageUrl("ab/c"), "http://h/imagenes/images/ab%2Fc/file");
+});
+
 test("without a token there is no Authorization header", async () => {
   const fake = fakeFetch();
   await createApi({ fetch: fake.send }).chats();

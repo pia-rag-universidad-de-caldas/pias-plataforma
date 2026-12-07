@@ -78,6 +78,12 @@ export function createApi({ base = "", token = "", fetch: send = globalThis.fetc
     targets: () => request("GET", "/consultas/targets"),
     /** body: {question?, attachments?, panels: [1..4]}. Sin timeout: 4 LLM locales en serie tardan minutos. */
     compare: (body) => request("POST", "/consultas/compare", { json: compact(body) }),
+    /** body: {text | image, strategy, k?} (064): las imágenes de las materias más parecidas, la mejor primero. */
+    imageSearch: (body) => request("POST", "/consultas/images/search", { json: compact(body) }),
+    /** body: {image, question?, strategy, chat?} (064): la respuesta con sus fuentes y las imágenes parecidas. */
+    imageAsk: (body) => request("POST", "/consultas/images/ask", { json: compact(body) }),
+    /** El archivo de una imagen del corpus, para un <img>: va sin cabeceras, así que no lleva el token (051). */
+    imageUrl: (id) => `${base}/imagenes/images/${enc(id)}/file`,
     comparisons: () => request("GET", "/consultas/comparisons"),
     comparison: (id) => request("GET", `/consultas/comparisons/${enc(id)}`),
     deleteComparison: (id) => request("DELETE", `/consultas/comparisons/${enc(id)}`),

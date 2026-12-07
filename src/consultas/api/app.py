@@ -38,9 +38,7 @@ def create_app(settings: ApiSettings, modules: HttpModules | None = None) -> Fas
             " data finds the closest chunks, llm answers with them as context and data keeps the chat. Every answer"
             " cites its sources; if no chunk passes min_score, the LLM isn't called. With `against`, the chunks of an"
             " embeddings experiment, nothing official. With `attachments`, documents (read by parsing, never stored)"
-            " and images (described by a vision model of llm) search what is similar to them. Feature 064: the"
-            " pictures of the courses (imagenes embeds them with SigLIP 2), searched by a text or an image and asked"
-            " with an image: `direct` in the space texts and images share, `bridge` through the text."
+            " and images (described by a vision model of llm) search what is similar to them."
         ),
     )
     app.state.settings = settings

@@ -116,7 +116,7 @@ class Batch:
 class VectorIndexBody:
     """Body of PUT /vectors/indexes/{name}: over which nodes, which property and how many dimensions."""
 
-    label: Label  # FRAGMENTOS, EXP_EMBED or IMAGEN (feature 064)
+    label: Label  # FRAGMENTOS or EXP_EMBED
     property: str  # embedding_<model>_<dim> (feature 055): one per model, so models live side by side
     dimensions: int
 
@@ -176,49 +176,24 @@ class DocumentHit:
 
 
 @dataclass(frozen=True)
-class CourseRow:
-    """GET /documents/courses (feature 064): a PIAA document and the course it is about."""
+class DocumentOutline:
+    """A chunked document and its outline (feature 065): the last title of each section, in order."""
 
-    name: str  # actividad, as embeddings read it from the PIAA's header (BIOQUÍMICA, BIOQUIMICA...: not grouped)
-    activity_code: str | None  # codigo_actividad
-    piaa: str  # the PIAA's id (the code of the corpus folder)
-    sha256: str  # its JSON
-
-
-# Images of the courses (feature 064): imagenes writes them; consultas searches them.
-
-
-@dataclass(frozen=True)
-class ImageSearch:
-    """Body of POST /images/search: a vector of the index's dimensions (an IMAGEN index), from a text or an image."""
-
-    index: str
-    vector: list[float]
-    k: int = 5
-    sha256s: list[str] | None = None  # only the images of the courses of these documents (exact search)
+    sha256: str
+    name: str | None
+    activity_code: str | None
+    origin: str | None
+    code: str | None
+    headings: list[str]
 
 
 @dataclass(frozen=True)
-class ImagesOfDocuments:
-    """Body of POST /images/by-documents: the images of the courses of these documents, without a vector."""
+class OutlinePage:
+    """GET /documents/outlines (feature 065): a page of the chunked documents, ordered by sha256."""
 
-    sha256s: list[str]
-    k: int = 20
-
-
-@dataclass(frozen=True)
-class ImageHit:
-    """An image (IMAGEN, without its content) with its courses (ASIGNATURA) and the documents of their PIAA."""
-
-    id: str  # the sha256 of its content
-    score: float | None  # cosine (0 to 1); None in /images/by-documents
-    name: str
-    file: str | None  # where it is in the folder of the images (<course>/<file>)
-    mime: str | None
-    description: str | None
-    courses: list[str]  # ids of its ASIGNATURA (the folded name)
-    course_names: list[str]
-    sha256s: list[str]  # the JSON of the PIAA of those courses
+    total: int
+    pages: int
+    documents: list[DocumentOutline]
 
 
 # Selections of documents (feature 062): which documents the pipeline hands to chunking and embeddings.

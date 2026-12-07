@@ -6,8 +6,8 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from consultas.adapters import HttpModules
-from consultas.config import DATA_PATH, EMBEDDINGS_PATH, IMAGENES_PATH, LLM_PATH, PARSING_PATH
-from consultas.domain import Asker, Comparer, ImageSearcher
+from consultas.config import DATA_PATH, EMBEDDINGS_PATH, LLM_PATH, PARSING_PATH
+from consultas.domain import Asker, Comparer, SimilarFinder
 from consultas.models import ChatStore, ComparisonStore, ConfigStore
 
 
@@ -18,7 +18,6 @@ class ApiSettings:
     llm_path: str = LLM_PATH
     data_path: str = DATA_PATH
     parsing_path: str = PARSING_PATH  # only for the attached documents (POST /parsing/preview)
-    imagenes_path: str = IMAGENES_PATH  # only for the queries with pictures (POST /imagenes/vectors, feature 064)
 
     def modules(self) -> HttpModules:
         return HttpModules(
@@ -27,7 +26,6 @@ class ApiSettings:
             self.llm_path,
             self.data_path,
             parsing_path=self.parsing_path,
-            imagenes_path=self.imagenes_path,
         )
 
 
@@ -57,8 +55,8 @@ def _comparer(modules: Annotated[HttpModules, Depends(_modules)]) -> Comparer:
     return Comparer(_asker(modules), modules.catalog, modules.comparisons)
 
 
-def _searcher(modules: Annotated[HttpModules, Depends(_modules)]) -> ImageSearcher:
-    return ImageSearcher(_asker(modules), modules.images, modules.finder)
+def _similar(modules: Annotated[HttpModules, Depends(_modules)]) -> SimilarFinder:
+    return SimilarFinder(modules.previewer, modules.vectors, modules.retriever, modules.outlines)
 
 
 def _comparisons(modules: Annotated[HttpModules, Depends(_modules)]) -> ComparisonStore:
@@ -79,6 +77,6 @@ Asking = Annotated[Asker, Depends(_asker)]
 Chats = Annotated[ChatStore, Depends(_chats)]
 Config = Annotated[ConfigStore, Depends(_config)]
 Comparing = Annotated[Comparer, Depends(_comparer)]
-Searching = Annotated[ImageSearcher, Depends(_searcher)]
 Comparisons = Annotated[ComparisonStore, Depends(_comparisons)]
+Similar = Annotated[SimilarFinder, Depends(_similar)]
 Modules = Annotated[HttpModules, Depends(_modules)]

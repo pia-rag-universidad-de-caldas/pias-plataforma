@@ -21,7 +21,6 @@ from common.config import (
     CONSULTAS_PATH,
     DATA_PATH,
     EMBEDDINGS_PATH,
-    IMAGENES_PATH,
     INGESTA_PATH,
     LLM_PATH,
     PARSING_PATH,
@@ -33,8 +32,6 @@ from data.api import create_app as data_app
 from data.models import GraphAdapter, GraphError
 from embeddings.api import ApiSettings as EmbeddingsSettings
 from embeddings.api import create_app as embeddings_app
-from imagenes.api import ApiSettings as ImagenesSettings
-from imagenes.api import create_app as imagenes_app
 from ingesta.adapters import SQLORMAdapter, project_path
 from ingesta.api import create_app as ingesta_app
 from ingesta.models import MemoryStoreError
@@ -62,9 +59,7 @@ PARSING = PARSING_PATH
 EMBEDDINGS = EMBEDDINGS_PATH
 LLM = LLM_PATH
 CONSULTAS = CONSULTAS_PATH
-IMAGENES = IMAGENES_PATH
-# What the server mounts.
-MODULE_PREFIXES = (INGESTA, DATA, PARSING, CHUNKING, EMBEDDINGS, IMAGENES, LLM, CONSULTAS, PIPELINE)
+MODULE_PREFIXES = (INGESTA, DATA, PARSING, CHUNKING, EMBEDDINGS, LLM, CONSULTAS, PIPELINE)  # what the server mounts
 WEB = "/web"  # the web front (feature 052): static files, same origin as the API (no CORS, /processes/ws accepts it)
 WEB_FOLDER = project_path("web")  # in the project, outside src/: no module imports it
 
@@ -102,8 +97,8 @@ def create_app(settings: ServerSettings, graph: GraphAdapter | None = None) -> F
         description=(
             f"Single server: each module under its prefix, with its own docs: [{INGESTA}/docs]({INGESTA}/docs), "
             f"[{DATA}/docs]({DATA}/docs), [{PARSING}/docs]({PARSING}/docs), [{CHUNKING}/docs]({CHUNKING}/docs), "
-            f"[{EMBEDDINGS}/docs]({EMBEDDINGS}/docs), [{IMAGENES}/docs]({IMAGENES}/docs), [{LLM}/docs]({LLM}/docs), "
-            f"[{CONSULTAS}/docs]({CONSULTAS}/docs), [{PIPELINE}/docs]({PIPELINE}/docs)."
+            f"[{EMBEDDINGS}/docs]({EMBEDDINGS}/docs), [{LLM}/docs]({LLM}/docs), [{CONSULTAS}/docs]({CONSULTAS}/docs), "
+            f"[{PIPELINE}/docs]({PIPELINE}/docs)."
         ),
         lifespan=lifespan,
     )
@@ -118,10 +113,9 @@ def create_app(settings: ServerSettings, graph: GraphAdapter | None = None) -> F
             PARSING.strip("/"): OK,  # it has nothing to open; GET /parsing/health checks Docling, the OCR and data
             CHUNKING.strip("/"): OK,  # it has nothing to open; GET /chunking/health checks Docling and the others
             EMBEDDINGS.strip("/"): OK,  # same: GET /embeddings/health checks torch, transformers and data
-            IMAGENES.strip("/"): OK,  # same: GET /imagenes/health checks its model, its folder and data
             LLM.strip("/"): OK,  # same: GET /llm/health checks Ollama and data
             PIPELINE.strip("/"): OK,  # same: GET /pipeline/health checks the modules it calls
-            CONSULTAS.strip("/"): OK,  # same: GET /consultas/health checks embeddings, llm, data and imagenes
+            CONSULTAS.strip("/"): OK,  # same: GET /consultas/health checks embeddings, llm and data
         }
         healthy = all(m.status == OK.status for m in modules.values())
         return ServerHealth(status="ok" if healthy else "degraded", version=VERSION, modules=modules)
@@ -131,11 +125,10 @@ def create_app(settings: ServerSettings, graph: GraphAdapter | None = None) -> F
     parsing = parsing_app(ParsingSettings(settings.self_url, DATA))
     chunking = chunking_app(ChunkingSettings(settings.self_url, DATA))
     embeddings = embeddings_app(EmbeddingsSettings(settings.self_url, DATA))
-    imagenes = imagenes_app(ImagenesSettings(settings.self_url, DATA, settings.images_folder))
     llm = llm_app(LlmSettings(settings.self_url, DATA, settings.ollama_url))
     pipeline = pipeline_app(PipelineSettings(settings.self_url, INGESTA, CHUNKING, DATA, PIPELINE))
     consultas = consultas_app(  # no processes
-        ConsultasSettings(settings.self_url, EMBEDDINGS, LLM_PATH, DATA, parsing_path=PARSING, imagenes_path=IMAGENES)
+        ConsultasSettings(settings.self_url, EMBEDDINGS, LLM_PATH, DATA, parsing_path=PARSING)
     )
     # Every process of the server (feature 039): GET /processes and the WebSocket /processes/ws.
     sources = [
@@ -143,7 +136,6 @@ def create_app(settings: ServerSettings, graph: GraphAdapter | None = None) -> F
         parsing.state.processes,
         chunking.state.processes,
         embeddings.state.processes,
-        imagenes.state.processes,
         llm.state.processes,
         pipeline.state.processes,
     ]
@@ -153,7 +145,6 @@ def create_app(settings: ServerSettings, graph: GraphAdapter | None = None) -> F
     app.mount(PARSING, parsing)
     app.mount(CHUNKING, chunking)
     app.mount(EMBEDDINGS, embeddings)
-    app.mount(IMAGENES, imagenes)
     app.mount(LLM, llm)
     app.mount(PIPELINE, pipeline)
     app.mount(CONSULTAS, consultas)

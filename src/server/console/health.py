@@ -11,7 +11,6 @@ from .catalog import Operation
 SERVER, INGESTA, NEO4J, CHUNKING, DOCLING, PIPELINE = "servidor", "ingesta", "neo4j", "chunking", "docling", "pipeline"
 VECTORS = "vectores"  # torch and transformers, for embeddings (feature 046)
 OLLAMA = "ollama"  # the language models, for llm (feature 047)
-PICTURES = "imágenes"  # torch, transformers and pillow, for imagenes' multimodal model (feature 064)
 
 # What works without the service: everything else in the module needs it.
 _NO_GRAPH = {
@@ -22,7 +21,6 @@ _NO_GRAPH = {
     "llm": ("/health", "/processes", "/models"),  # the rest reads the active configuration in data
     "pipeline": ("/health", "/processes", "/actions", "/actors"),
     "consultas": ("/health",),
-    "imagenes": ("/health", "/processes", "/config", "/vectors"),
 }
 _NO_MEMORY = ("/health", "/processes", "/source", "/runs")
 # What the console can't send (feature 049: a multipart body with files): the API or the front does it.
@@ -35,10 +33,8 @@ _CHUNKS = frozenset({"/experiments", "/runs"})
 _EMBEDS = frozenset({"/runs", "/experiments", "/vectors"})
 # What asks Ollama for something (feature 047); GET /models too, but it says why it can't (503).
 _OLLAMA = frozenset({("POST", "/chat"), ("POST", "/models/pull"), ("DELETE", "/models/{name}")})
-# What runs imagenes' multimodal model (feature 064).
-_PICTURES = frozenset({"/runs", "/vectors"})
 # What turns a question into a vector (feature 048).
-_ASKS = frozenset({"/search", "/ask", "/compare"})
+_ASKS = frozenset({"/search", "/ask", "/compare", "/similar"})  # /similar: feature 065
 
 
 class _Reader(Protocol):
@@ -78,7 +74,7 @@ def read_health(client: _Reader) -> Health:
     """The state of every service now."""
     server = client.get_json("/health", {})
     if not isinstance(server, dict):
-        names = (SERVER, INGESTA, NEO4J, CHUNKING, DOCLING, VECTORS, PICTURES, OLLAMA, PIPELINE)
+        names = (SERVER, INGESTA, NEO4J, CHUNKING, DOCLING, VECTORS, OLLAMA, PIPELINE)
         return Health(tuple(Service(name, False, "el servidor no responde") for name in names))
     modules = server.get("modules")
     ingesta, ingesta_detail = _state(modules, "ingesta")
@@ -87,8 +83,6 @@ def read_health(client: _Reader) -> Health:
     docling = isinstance(chunking, dict) and chunking.get("docling_core") == "installed"
     embeddings = client.get_json("/embeddings/health", {})
     vectors = isinstance(embeddings, dict) and embeddings.get("models") == "installed"
-    imagenes = client.get_json("/imagenes/health", {})
-    pictures = isinstance(imagenes, dict) and imagenes.get("model") == "installed"
     llm = client.get_json("/llm/health", {})
     ollama = isinstance(llm, dict) and llm.get("ollama") == "ok"
     where = llm.get("ollama_url") if isinstance(llm, dict) else None
@@ -101,7 +95,6 @@ def read_health(client: _Reader) -> Health:
             Service(CHUNKING, isinstance(chunking, dict), "no respondió"),
             Service(DOCLING, docling, "docling-core no está instalado: uv sync --extra chunk"),
             Service(VECTORS, vectors, "torch y transformers no están instalados: uv sync --extra embed"),
-            Service(PICTURES, pictures, "torch, transformers y pillow no están instalados: uv sync --extra images"),
             Service(OLLAMA, ollama, f"Ollama no responde en {where or 'su URL'}: ollama serve o --ollama-url"),
             Service(PIPELINE, isinstance(pipeline, dict), "no respondió"),
         )
@@ -132,8 +125,6 @@ def blocked(operation: Operation, health: Health) -> str:
             return "Neo4j está desactivado"
     if module == "embeddings" and operation.method == "POST" and path in _EMBEDS and not health.active(VECTORS):
         return "torch y transformers no están instalados: uv sync --extra embed"
-    if module == "imagenes" and operation.method == "POST" and path in _PICTURES and not health.active(PICTURES):
-        return health.detail(PICTURES)
     if module == "llm" and (operation.method, path) in _OLLAMA and not health.active(OLLAMA):
         return health.detail(OLLAMA) or "Ollama no responde"
     if module == "consultas" and operation.method == "POST" and path in _ASKS and not health.active(VECTORS):

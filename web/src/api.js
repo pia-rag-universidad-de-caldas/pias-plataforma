@@ -40,6 +40,7 @@ export function socketUrl(base, path, location) {
 }
 
 const enc = encodeURIComponent;
+const CHAT_K = 50;
 
 export function createApi({ base = "", token = "", fetch: send = globalThis.fetch, WebSocket: Socket = globalThis.WebSocket, location = globalThis.location } = {}) {
   function headers(extra = {}) {
@@ -70,23 +71,19 @@ export function createApi({ base = "", token = "", fetch: send = globalThis.fetc
     chats: () => request("GET", "/consultas/chats"),
     chat: (id) => request("GET", `/consultas/chats/${enc(id)}`),
     deleteChat: (id) => request("DELETE", `/consultas/chats/${enc(id)}`),
-    /** body: {question?, chat?, k?, attachments?}; lo vacío no se envía (el servidor rechaza null en algunos campos). */
-    ask: (body) => request("POST", "/consultas/ask", { json: compact(body) }),
+    /** body: {question?, chat?, k?, attachments?}; the chat defaults to 50 sources. */
+    ask: (body) => request("POST", "/consultas/ask", { json: compact({ ...body, k: body.k ?? CHAT_K }) }),
     /** Los LLM admitidos y lo que Ollama tiene (047). */
     llmModels: () => request("GET", "/llm/models"),
     /** Dónde puede buscar una pregunta: modelos oficiales y experimentos de embeddings (060; 404 en un servidor sin ella). */
     targets: () => request("GET", "/consultas/targets"),
     /** body: {question?, attachments?, panels: [1..4]}. Sin timeout: 4 LLM locales en serie tardan minutos. */
     compare: (body) => request("POST", "/consultas/compare", { json: compact(body) }),
-    /** body: {text | image, strategy, k?} (064): las imágenes de las materias más parecidas, la mejor primero. */
-    imageSearch: (body) => request("POST", "/consultas/images/search", { json: compact(body) }),
-    /** body: {image, question?, strategy, chat?} (064): la respuesta con sus fuentes y las imágenes parecidas. */
-    imageAsk: (body) => request("POST", "/consultas/images/ask", { json: compact(body) }),
-    /** El archivo de una imagen del corpus, para un <img>: va sin cabeceras, así que no lleva el token (051). */
-    imageUrl: (id) => `${base}/imagenes/images/${enc(id)}/file`,
     comparisons: () => request("GET", "/consultas/comparisons"),
     comparison: (id) => request("GET", `/consultas/comparisons/${enc(id)}`),
     deleteComparison: (id) => request("DELETE", `/consultas/comparisons/${enc(id)}`),
+    /** body: {file: {name, mime, content (base64)}, k?, order?} → los PIAA más parecidos (065). */
+    similar: (body) => request("POST", "/consultas/similar", { json: body }),
     uploads: () => request("GET", "/ingesta/uploads"),
     upload: (code, files, FormDataClass = globalThis.FormData) => {
       const form = new FormDataClass();

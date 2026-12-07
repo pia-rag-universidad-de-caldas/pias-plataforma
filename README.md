@@ -9,15 +9,14 @@ pregunta sale a servicios externos.
 ```
 ingesta → data (RAW) → parsing → data (JSON) → chunking → data (SECCION/FRAGMENTOS) → embeddings → data (vectores)
 pregunta → consultas → embeddings (vector) → data (fragmentos parecidos) → llm (Ollama) → respuesta con fuentes
-data/imagenes/<MATERIA>/ → imagenes (SigLIP 2) → data (IMAGEN)  ·  texto ⇄ imagen → consultas → imágenes o respuesta
 ```
 
 Se usa de dos formas:
 
 - **La consola** (`uv run prueba-chunking`): menús en la terminal para hacer cualquier operación sin escribir
   peticiones a mano.
-- **La API REST** (`uv run prueba-chunking serve`): un servidor HTTP con nueve módulos (`/ingesta`, `/data`,
-  `/parsing`, `/chunking`, `/embeddings`, `/imagenes`, `/llm`, `/pipeline`, `/consultas`), que se puede llamar con `curl`, con los
+- **La API REST** (`uv run prueba-chunking serve`): un servidor HTTP con ocho módulos (`/ingesta`, `/data`,
+  `/parsing`, `/chunking`, `/embeddings`, `/llm`, `/pipeline`, `/consultas`), que se puede llamar con `curl`, con los
   archivos de `http/` o desde otro programa.
 - **Una pregunta suelta** (`uv run prueba-chunking ask "pregunta"`): la respuesta con sus fuentes, contra un servidor
   que ya corre.
@@ -31,8 +30,7 @@ Se usa de dos formas:
 | `embeddings` | calcula los vectores de los chunks (y de una pregunta) con un modelo local |
 | `llm` | el único que habla con Ollama: modelos admitidos, sus descargas, la configuración activa y el chat |
 | `pipeline` | encadena los anteriores: plantillas `produccion` y `laboratorio` (que prueba chunking + embeddings + llm) |
-| `consultas` | el RAG: busca los fragmentos parecidos a una pregunta, responde con ellos citándolos y guarda el chat; también consultas texto → imagen, imagen → imagen e imagen → texto |
-| `imagenes` | las imágenes de cada materia (`data/imagenes/<MATERIA>/`): las embebe con SigLIP 2 (texto e imagen en el mismo espacio) y las publica en `data` |
+| `consultas` | el RAG: busca los fragmentos parecidos a una pregunta, responde con ellos citándolos y guarda el chat |
 
 Cómo está armado: [docs/arquitectura.md](docs/arquitectura.md).
 
@@ -47,9 +45,6 @@ Cómo está armado: [docs/arquitectura.md](docs/arquitectura.md).
 | VS Code + extensión [REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) (opcional) | ejecutar los archivos de `http/` | — |
 
 Si no tienes uv: `curl -LsSf https://astral.sh/uv/install.sh | sh` (Linux y macOS) y abre una terminal nueva.
-
-**En Windows** el proyecto corre dentro de Ubuntu (WSL): sigue [docs/guia-windows.md](docs/guia-windows.md), que lo
-lleva de cero a la consola funcionando.
 
 ## Instalación paso a paso
 
@@ -118,7 +113,6 @@ inicio de la consola lo dice («sin Docling», «sin docling-core», «sin torch
 | `parse` | `parsing` | Docling completo (arrastra PyTorch, varios GB) y `onnxruntime` para el OCR |
 | `chunk` | `chunking` | `docling-core[chunking]` (los chunkers y los tokenizadores; liviano) |
 | `embed` | `embeddings` (y las preguntas de `consultas`) | `torch` y `transformers` |
-| `images` | `imagenes` (y las consultas con imágenes) | `torch`, `transformers` y `pillow` |
 
 `llm` y `consultas` no tienen extra: hablan por HTTP con Ollama y con los otros módulos.
 
@@ -126,14 +120,14 @@ Ojo: `uv sync` deja el entorno **exactamente** como piden sus opciones. Un `uv s
 tenerlo todo, sincroniza siempre con:
 
 ```bash
-uv sync --extra data --extra parse --extra chunk --extra embed --extra images
+uv sync --extra data --extra parse --extra chunk --extra embed
 NEO4J_PASSWORD=prueba-chunking uv run prueba-chunking          # la consola, con todo
 ```
 
 Si prefieres que ningún `uv sync` del día a día los borre, instálalos en un entorno aparte:
 
 ```bash
-UV_PROJECT_ENVIRONMENT=$HOME/.cache/prueba-chunking-chunk-venv uv sync --extra data --extra parse --extra chunk --extra embed --extra images
+UV_PROJECT_ENVIRONMENT=$HOME/.cache/prueba-chunking-chunk-venv uv sync --extra data --extra parse --extra chunk --extra embed
 NEO4J_PASSWORD=prueba-chunking $HOME/.cache/prueba-chunking-chunk-venv/bin/prueba-chunking          # la consola
 NEO4J_PASSWORD=prueba-chunking $HOME/.cache/prueba-chunking-chunk-venv/bin/prueba-chunking serve    # solo la API
 ```
@@ -232,18 +226,6 @@ sus trozos; una imagen la describe un modelo de visión de Ollama (`qwen2.5vl:3b
 descripción busca. Hasta 4 adjuntos y 20 MiB por pregunta; nada de eso entra al corpus ni se guarda (la consulta solo
 anota sus nombres y tipos).
 
-**Consultas con imágenes** (feature 064, guía en [docs/guia-imagenes.md](docs/guia-imagenes.md)): pon imágenes en
-las carpetas de `data/imagenes/` (una por materia), cárgalas con `POST /imagenes/runs` (o la consola: imagenes ▸
-corridas) y consulta:
-
-```bash
-uv run prueba-chunking images "ciclo de Krebs"                      # texto → imágenes
-uv run prueba-chunking images --image foto.png                      # imagen → imágenes
-uv run prueba-chunking images --image foto.png --ask                # imagen → texto (respuesta con fuentes)
-uv run prueba-chunking images "ciclo de Krebs" --strategy bridge    # por el texto en vez de SigLIP 2
-uv run prueba-chunking evaluate-images data/imagenes/casos.ejemplo.json   # Recall@k y MRR de las dos estrategias
-```
-
 **Agregar documentos al corpus:** `POST /ingesta/uploads` (multipart: `files` y un `code` de 6 dígitos, `000000` sin
 PIAA) los guarda en `data/base/<año>/<MM_Mes>/Semana_NN/<código>/` y dice de cada uno si quedó `guardado`, si ya
 existía (`ya_existe`, mismo contenido) o por qué quedó `rechazado`. No los procesa: después va el pipeline `produccion` con
@@ -323,8 +305,7 @@ comprobar un cambio de punta a punta.
 | `http/embeddings/` | modelos, configuración, corridas, experimentos y vectores de un texto (`vectors.http`) |
 | `http/llm/` | estado, modelos y descargas, configuración activa y chat |
 | `http/pipeline/` | plantillas, corridas de `produccion` y `laboratorio` (con el trío), la bandeja de los actores |
-| `http/consultas/` | preguntas, búsqueda, chats guardados y consultas con imágenes (`images.http`) |
-| `http/imagenes/` | estado, carpetas de las materias, corridas que cargan las imágenes y texto o imagen → vector |
+| `http/consultas/` | preguntas, búsqueda y chats guardados |
 | `http/connections/` | lo que un módulo le pide a otro, de punta a punta (ingesta → data, chunking → data, pipeline...) |
 
 Cómo ejecutarlas con **REST Client** en VS Code:
@@ -373,7 +354,6 @@ el contrato del laboratorio ([053](spec/features/053-contrato-laboratorio/spec.m
 
 | Documento | Para qué |
 |---|---|
-| [`docs/guia-windows.md`](docs/guia-windows.md) | ejecutar el proyecto en Windows desde cero (WSL, Docker, GPU, respaldo de Neo4j) |
 | [`docs/arquitectura.md`](docs/arquitectura.md) | cómo está armado el proyecto: el flujo, los módulos y sus extras, las capas, qué puede importar quién, el servidor, la consola y el pipeline |
 | [`docs/api.md`](docs/api.md) | el servidor único, las rutas de cada módulo, los errores, cómo se hablan los módulos y cómo agregar y probar una ruta |
 | [`docs/guia-nuevo-modulo.md`](docs/guia-nuevo-modulo.md) | crear un módulo nuevo en `src/`: carpetas, app, reglas de imports, servidor, consola, tests |
@@ -383,7 +363,6 @@ el contrato del laboratorio ([053](spec/features/053-contrato-laboratorio/spec.m
 | [`docs/guia-embeddings.md`](docs/guia-embeddings.md) | el módulo `embeddings`: de dónde salió, sus rutas, la consola y el pipeline (la búsqueda pasó a `consultas`) |
 | [`docs/guia-conectar-pipeline.md`](docs/guia-conectar-pipeline.md) | conectar un módulo al pipeline: como actor externo o como tarea automática |
 | [`docs/guia-consola.md`](docs/guia-consola.md) | que una ruta nueva aparezca en la consola, y cómo nombrarla, darle cuerpo de ejemplo, progreso y autocompletado |
-| [`docs/guia-imagenes.md`](docs/guia-imagenes.md) | las consultas texto → imagen, imagen → imagen e imagen → texto: las carpetas, la carga, las dos estrategias y su evaluación |
 | [`docs/guia-data.md`](docs/guia-data.md) | cambiar el grafo: etiquetas, relaciones, composición, validaciones |
 | [`docs/duplicados-por-hash.md`](docs/duplicados-por-hash.md) | cómo se detectan y se resuelven los duplicados por contenido |
 | [`spec/constitution/`](spec/constitution/) | misión, stack y roadmap |

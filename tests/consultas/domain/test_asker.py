@@ -218,7 +218,7 @@ def test_against_asks_the_experiment_and_marks_the_laboratory(ports: Ports) -> N
     ports.retriever.hits = [source("c1", 0.9)]
     answer = ports.asker().ask(Question("a", against=Against("e1")))
     assert ports.vectors.asked[-1] == ("a", "otro/modelo", 256)
-    assert ports.retriever.searches[-1] == (VECTOR.experiment_index, 5, "e1")
+    assert ports.retriever.searches[-1] == (VECTOR.experiment_index, 50, "e1")
     [batch] = ports.chats.saved
     consulta = next(n for n in batch.nodes if n.key.label is GraphLabel.CONSULTA)
     assert answer.laboratory and consulta.properties["laboratorio"] is True
@@ -319,7 +319,7 @@ def test_the_laboratory_never_filters_by_course(ports: Ports) -> None:
 def test_an_embeddings_model_embeds_the_question_with_it(ports: Ports) -> None:
     ports.asker().search("a", against=Against(embeddings_model="otro"))
     assert ports.vectors.asked[-1] == ("a", "otro", None)
-    assert ports.retriever.searches[-1] == (VECTOR.index, 5, None)
+    assert ports.retriever.searches[-1] == (VECTOR.index, 50, None)
 
 
 def test_an_embeddings_model_question_is_official(ports: Ports) -> None:

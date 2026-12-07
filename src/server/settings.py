@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from data.api import ApiSettings as DataSettings
-from imagenes.adapters import project_folder
 from ingesta.api import ApiSettings as IngestaSettings
 from llm.config import OLLAMA_URL
 
@@ -25,7 +24,6 @@ class ServerSettings:
     allowed_hosts: tuple[str, ...] = ()  # names it also answers to, besides LOCAL_NAMES and the host of self_url
     max_body_bytes: int = MAX_BODY_BYTES
     ollama_url: str = OLLAMA_URL  # where llm finds Ollama (feature 047): --ollama-url, else OLLAMA_URL
-    images_folder: str = field(default_factory=project_folder)  # the pictures of the courses (feature 064): --images
 
     @property
     def trusted_hosts(self) -> frozenset[str]:

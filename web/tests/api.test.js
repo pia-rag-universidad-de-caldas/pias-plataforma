@@ -19,29 +19,20 @@ function fakeFetch(status = 200, body = {}) {
   return { send, calls };
 }
 
-test("ask posts the question as JSON to consultas", async () => {
+test("ask defaults to 50 sources and posts the question as JSON to consultas", async () => {
   const fake = fakeFetch(200, { answer: "sí" });
   await createApi({ base: "http://h", fetch: fake.send }).ask({ question: "¿qué?", chat: null, attachments: [] });
   assert.deepEqual([fake.calls[0].url, fake.calls[0].method, JSON.parse(fake.calls[0].body)], [
     "http://h/consultas/ask",
     "POST",
-    { question: "¿qué?" },
+    { question: "¿qué?", k: 50 },
   ]);
 });
 
-test("the image queries post to consultas and a picture's file comes from imagenes", async () => {
-  const fake = fakeFetch(200, { images: [] });
-  const api = createApi({ base: "http://h", fetch: fake.send });
-  await api.imageSearch({ text: "krebs", strategy: "direct", k: undefined });
-  await api.imageAsk({ image: { name: "a.png" }, strategy: "bridge", chat: null });
-  assert.deepEqual(
-    fake.calls.map((c) => [c.url, c.method, JSON.parse(c.body)]),
-    [
-      ["http://h/consultas/images/search", "POST", { text: "krebs", strategy: "direct" }],
-      ["http://h/consultas/images/ask", "POST", { image: { name: "a.png" }, strategy: "bridge" }],
-    ],
-  );
-  assert.equal(api.imageUrl("ab/c"), "http://h/imagenes/images/ab%2Fc/file");
+test("ask preserves an explicit source count", async () => {
+  const fake = fakeFetch(200, { answer: "sí" });
+  await createApi({ fetch: fake.send }).ask({ question: "¿qué?", k: 12 });
+  assert.deepEqual(JSON.parse(fake.calls[0].body), { question: "¿qué?", k: 12 });
 });
 
 test("without a token there is no Authorization header", async () => {
@@ -220,4 +211,11 @@ test("selectDocuments asks data without the empty keys", async () => {
 test("a 422 of the pipeline keeps its detail in the message", async () => {
   const fake = fakeFetch(422, { detail: "files: `month` only goes with `year`" });
   await assert.rejects(createApi({ fetch: fake.send }).startRun({}), (e) => e.status === 422 && e.message === "Error 422: files: `month` only goes with `year`");
+});
+
+test("similar documents post the file to consultas", async () => {
+  const fake = fakeFetch(200, { documents: [] });
+  const body = { file: { name: "a.pdf", mime: "application/pdf", content: "eA==" }, k: 5 };
+  await createApi({ base: "http://h", fetch: fake.send }).similar(body);
+  assert.deepEqual([fake.calls[0].url, fake.calls[0].method, JSON.parse(fake.calls[0].body)], ["http://h/consultas/similar", "POST", body]);
 });

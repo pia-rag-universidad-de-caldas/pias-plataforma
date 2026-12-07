@@ -1,7 +1,7 @@
 """Default values of consultas: what the active configuration (CONFIG_OFICIAL/consultas) falls back to, and the limits
 of a question."""
 
-K = 5  # chunks searched for a question if no other number is asked for
+K = 50  # chunks searched for a question if no other number is asked for
 MAX_K = 50  # data searches at most 100; a context of more than this wouldn't fit in a small model anyway
 MAX_SEARCH = 100  # the most chunks data's search gives
 MIN_SCORE = 0.3  # cosine: a chunk under it isn't context (with nothing over it, the LLM isn't called)
@@ -146,16 +146,25 @@ DESCRIBE_PROMPT = (
     "tablas o los diagramas. Solo la descripción, sin comentarios."
 )
 
-# The pictures of the courses (feature 064): imagenes puts texts and images in the same space of vectors (SigLIP 2)
-# and data keeps them, each one illustrating its courses. `direct` searches in that space; `bridge`, through the text.
-IMAGE_K = 6  # pictures a search gives if no other number is asked for
-MAX_IMAGE_K = 50
-MAX_IMAGE_BYTES = 8 * 1024 * 1024  # of the image that asks (imagenes' MAX_IMAGE_BYTES)
-IMAGE_NEIGHBOURS = 5  # corpus pictures closest to an asked image: the courses its answer searches are theirs
-BRIDGE_CHUNKS = 20  # chunks the bridge reads: the courses of their documents are those whose pictures it gives
-DESCRIPTION_CUT = 200  # characters of a neighbour's description that go into the question (direct)
-# What is asked of an image when nothing else is.
-IMAGE_QUESTION = "¿Qué dicen los documentos oficiales de lo que muestra esta imagen?"
-# What `direct` adds to the question of an image: the LLM doesn't see it, only what the corpus pictures like it show.
-SIMILAR_TO = "La imagen se parece a: {images}."
-BRIDGE_IMAGES = 100  # pictures of the courses of those documents read to order them (data gives 100 at most)
+# Similar documents (feature 065): a document, or the picture of one, against the corpus, by content and by structure.
+# Nothing is stored. The values are a first guess: tune them against the real corpus.
+SIMILAR_K = 10  # documents answered if no other number is asked for
+MAX_SIMILAR_K = 50
+MAX_SIMILAR_BYTES = 20 * 1024 * 1024  # the file, decoded (parsing's preview reads up to that)
+MAX_SIMILAR_PIECES = 24  # pieces of the file that search; a longer one is sampled evenly
+PIECE_K = 30  # chunks each piece searches (data gives at most MAX_SEARCH)
+# Letters and numbers the OCR of a picture must read for it to be a document: a photo of something else gives none or a
+# few words (a sign, a label).
+MIN_DOCUMENT_CHARACTERS = 200
+CONTENT_WEIGHT = 0.7  # of the combined score; the rest is the structure's
+MAX_MATCHES = 3  # chunks shown per document: those most similar to the file
+OUTLINE_PAGE = 500  # documents per page when reading the outlines of the corpus (data's MAX_PER_PAGE)
+SIMILAR_IMAGE_TYPES = {  # a photo or a scan of a page: POST /parsing/preview reads it with OCR
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "tiff": "image/tiff",
+    "tif": "image/tiff",
+    "bmp": "image/bmp",
+}

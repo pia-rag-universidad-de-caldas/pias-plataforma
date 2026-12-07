@@ -169,7 +169,7 @@ source ~/.bashrc
 Desde la carpeta del proyecto:
 
 ```bash
-uv sync --extra data --extra parse --extra chunk --extra embed --extra images
+uv sync --extra data --extra parse --extra chunk --extra embed
 ```
 
 Baja unos 6 GB (Docling, PyTorch, transformers...) y tarda varios minutos.
@@ -251,21 +251,16 @@ Ubuntu, en la carpeta del proyecto:
 uv run prueba-chunking ask "¿Qué evalúa el curso de bioquímica?"
 ```
 
-**Imágenes.**
+**Documentos parecidos.** Sube un documento (pdf, docx, doc) o la foto o el escaneo de uno (png, jpg, webp, tiff,
+bmp) y recibe los PIAA del corpus más parecidos, por contenido y por estructura. Una imagen que no es de un documento
+se rechaza. En el front, **Parecidos** (`http://127.0.0.1:8000/web/#parecidos`), o desde la terminal:
 
-1. Pon imágenes en las carpetas de `data/imagenes/<MATERIA>/`. Pueden ser png, jpg, jpeg, webp, gif o bmp, de hasta
-   8 MiB, directamente dentro de la carpeta de la materia.
-2. En la consola, **imagenes ▸ corridas ▸ lanzar corrida**. Primero con `simulate` marcado, para ver qué haría;
-   luego sin marcar.
-3. Consulta:
+```bash
+uv run prueba-chunking similar plan.pdf
+uv run prueba-chunking similar foto-del-plan.jpg --order structure
+```
 
-   ```bash
-   uv run prueba-chunking images "ciclo de Krebs"            # texto → imágenes
-   uv run prueba-chunking images --image foto.jpg            # imagen → imágenes
-   uv run prueba-chunking images --image foto.jpg --ask      # imagen → respuesta con fuentes
-   ```
-
-Todo lo de imágenes está explicado en [guia-imagenes.md](guia-imagenes.md).
+Todo está explicado en [guia-parecidos.md](guia-parecidos.md).
 
 ---
 
@@ -283,7 +278,7 @@ uv run prueba-chunking         # la consola (deja la terminal abierta)
 |---|---|---|
 | «ollama no responde»; `docker ps -a` muestra `prueba-chunking-ollama-1` en `Created` | falta `OLLAMA_GPU`: el proyecto intenta usar una GPU AMD | paso 3; cierra y vuelve a abrir la consola |
 | La consola espera a Docker o dice que no responde | el servicio de Docker está apagado | `sudo systemctl start docker` |
-| Las preguntas no encuentran documentos, o `imagenes ▸ carpetas` muestra todo con `known: false` | Neo4j está vacío: falta el paso 6, o hay dos Docker (Docker Desktop y el de Ubuntu) | usa solo el de Ubuntu (paso 2) y repite la opción A del paso 6 con la consola cerrada |
+| Las preguntas no encuentran documentos | Neo4j está vacío: falta el paso 6, o hay dos Docker (Docker Desktop y el de Ubuntu) | usa solo el de Ubuntu (paso 2) y repite la opción A del paso 6 con la consola cerrada |
 | Neo4j rechaza la clave | el volumen se creó antes con otra clave | usa esa clave en `NEO4J_PASSWORD`, o repite la opción A del paso 6 |
 | `permission denied ... docker.sock` | tu usuario no está en el grupo `docker` | `sudo usermod -aG docker $USER`, `wsl --shutdown` en PowerShell y vuelve a abrir Ubuntu |
 | La consola dice «sin Docling», «sin torch»... | un `uv sync` sin todos los extras | repite el comando del paso 5 |

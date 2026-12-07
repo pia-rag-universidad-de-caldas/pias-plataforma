@@ -72,10 +72,6 @@ class Console(Navigation):
         docling = isinstance(chunking, dict) and chunking.get("docling_core") == "installed"
         embeddings = self._client.get_json("/embeddings/health", {})
         vectors = isinstance(embeddings, dict) and embeddings.get("models") == "installed"
-        imagenes = self._client.get_json("/imagenes/health", {})
-        imagenes = imagenes if isinstance(imagenes, dict) else {}
-        siglip = imagenes.get("model") == "installed"
-        downloaded = "" if imagenes.get("cached") else " (se descarga al usarlo)"
         llm = self._client.get_json("/llm/health", {})
         ollama = isinstance(llm, dict) and llm.get("ollama") == "ok"
         ollama_version = _text(llm, "ollama_version")
@@ -90,7 +86,6 @@ class Console(Navigation):
             "parsing": (("Docling instalado", False) if parsing_ready else ("sin Docling", True)),
             "chunking": (("docling-core instalado", False) if docling else ("sin docling-core", True)),
             "embeddings": (("torch y transformers instalados", False) if vectors else ("sin torch", True)),
-            "imagenes": ((f"SigLIP 2 instalado{downloaded}", False) if siglip else ("sin torch ni pillow", True)),
             "llm": ((f"Ollama {ollama_version} responde", False) if ollama else ("Ollama no responde", True)),
             "pipeline": (f"{waiting} esperando a un actor" if waiting else "nada esperando", False),
             "consultas": (f"no responde: {', '.join(missing)}", True) if missing else ("lista para preguntar", False),
@@ -101,7 +96,6 @@ class Console(Navigation):
             "parsing": "GET /parsing/health",
             "chunking": "GET /chunking/health y GET /data/nodes/JSON (total)",
             "embeddings": "GET /embeddings/health",
-            "imagenes": "GET /imagenes/health",
             "llm": "GET /llm/health",
             "pipeline": "GET /pipeline/inbox",
             "consultas": "GET /consultas/health",

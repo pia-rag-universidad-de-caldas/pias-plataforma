@@ -36,14 +36,6 @@ pregunta ──► (adjuntos, 048 fase 2: un documento → POST /parsing/preview
          ──► data (POST /data/vectors/search: los FRAGMENTOS, o los EXP_CHUNK de un experimento, más parecidos)
          ──► llm (POST /llm/chat: la respuesta, con esos fragmentos numerados como contexto; Ollama)
          ──► data (POST /data/batch: (:CHAT)-[:GENERA]->(:CONSULTA)-[:RESPONDIDA_CON]->(:FRAGMENTOS | :EXP_CHUNK))
-
-Las imágenes de las materias (feature 064, guía: docs/guia-imagenes.md):
-data/imagenes/<MATERIA>/*.png ──► imagenes (POST /imagenes/runs: SigLIP 2, un vector de 768 por imagen)
-         ──► data ((:IMAGEN)-[:ILUSTRA]->(:ASIGNATURA)-[:PERTENECE]->(:PIAA), índice vec_imagen_siglip2_..._768)
-Una consulta con imágenes (POST /consultas/images/search | /ask o `prueba-chunking images`):
-  direct: texto o imagen ──► imagenes (POST /imagenes/vectors) ──► data (POST /data/images/search)
-  bridge: texto ──► el RAG de texto ──► documentos ──► data (POST /data/images/by-documents);
-          imagen ──► llm (modelo de visión: su descripción) ──► como texto
 ```
 
 1. **ingesta** recorre `data/base/`, copia cada archivo nuevo a `data/ingesta/` (nunca mueve ni modifica el origen),
@@ -76,16 +68,12 @@ Una consulta con imágenes (POST /consultas/images/search | /ask o `prueba-chunk
 8. **consultas** responde preguntas con los documentos oficiales (el RAG): vectoriza la pregunta, busca los fragmentos
    parecidos, le pide la respuesta a `llm` citándolos y guarda el chat en `data` (feature 048). Siempre cita:
    si ningún fragmento pasa `min_score`, dice que no encontró nada y no llama al LLM. Con adjuntos (fase 2), también
-   busca lo parecido a documentos e imágenes, que nunca se guardan. Desde la 064 también responde consultas
-   **texto → imagen, imagen → imagen e imagen → texto** sobre las imágenes de las materias.
-9. **imagenes** (feature 064) carga las imágenes que el equipo pone en `data/imagenes/<MATERIA>/`: calcula el vector
-   de cada una con SigLIP 2 (texto e imagen en el mismo espacio) y la publica en `data` ilustrando su materia
-   (`ASIGNATURA`, enlazada a sus PIAA). Convierte textos o imágenes en vectores para quien busca (`POST /vectors`).
+   busca lo parecido a documentos e imágenes, que nunca se guardan.
 
 ## Los módulos
 
 Todo vive en `src/`, en un solo proyecto de uv (`pyproject.toml`, `module-name = ["ingesta", "data", "chunking",
-"pipeline", "server", "common", "parsing", "embeddings", "llm", "consultas", "imagenes"]`). `src/labs/` es un borrador de otra
+"pipeline", "server", "common", "parsing", "embeddings", "llm", "consultas"]`). `src/labs/` es un borrador de otra
 persona: no es parte del servidor. `docker/` tiene el proyecto de Docker Compose de Neo4j y Ollama (feature 054).
 
 | Paquete | Prefijo | Qué hace | Guarda en | Extra de uv |
@@ -97,14 +85,13 @@ persona: no es parte del servidor. `docker/` tiene el proyecto de Docker Compose
 | `embeddings` | `/embeddings` | vectores por modelo de `FRAGMENTOS` o, en experimentos, `EXP_EMBED`; configuración activa; texto → vector (`/vectors`) | nada propio: todo en data | `embed` (`torch` + `transformers`) |
 | `llm` | `/llm` | Ollama: modelos admitidos y sus descargas, configuración activa, chat (con imágenes) | la configuración en data; los modelos, en Ollama | — (`httpx` hacia Ollama) |
 | `pipeline` | `/pipeline` | plantillas de etapas, corridas, actores externos | nada propio: todo en data | — |
-| `consultas` | `/consultas` | el RAG: búsqueda, preguntas con fuentes, chats, su configuración; consultas con imágenes (064) | `CHAT`/`CONSULTA` y su configuración en data | — |
-| `imagenes` | `/imagenes` | (064) las imágenes de cada materia: carpetas, corridas que las sincronizan con data, texto o imagen → vector (SigLIP 2) | la carpeta `data/imagenes/` (a mano); `IMAGEN`, `ASIGNATURA` en data | `images` (`torch` + `transformers` + `pillow`) |
-| `server` | `/` | raíz de composición: monta los nueve módulos, `/health`, `/processes`, la CLI (`console`, `serve`, `ask`, `images`, `evaluate-images`) y la consola | — | — |
+| `consultas` | `/consultas` | el RAG: búsqueda, preguntas con fuentes, chats, su configuración | `CHAT`/`CONSULTA` y su configuración en data | — |
+| `server` | `/` | raíz de composición: monta los ocho módulos, `/health`, `/processes`, la CLI (`console`, `serve`, `ask`) y la consola | — | — |
 | `common` | — | infraestructura sin dominio: cliente HTTP base, errores de API, guardas, procesos, logs, reloj | — | — |
 
 Sin un extra, su módulo arranca igual y responde 503 en lo que lo necesita (`GET /<módulo>/health` lo dice). Un
 `uv sync` deja instalados **solo** los extras que se nombran: `uv sync --extra data --extra parse --extra chunk
---extra embed --extra images` para tenerlo todo.
+--extra embed` para tenerlo todo.
 
 ### Regla principal: los módulos no se importan entre sí
 
@@ -400,34 +387,6 @@ Un consumidor, como el pipeline: llama a `embeddings`, `data` y `llm` (y a `pars
   `--timeout`): llama a `POST /consultas/ask` de un servidor que ya corre y muestra la respuesta con sus fuentes, en
   español. No arranca nada.
 
-- **Consultas con imágenes** (feature 064, `domain/image_search.py`: `ImageSearcher`): `POST /images/search` (un
-  texto o una imagen → las imágenes de las materias) y `POST /images/ask` (una imagen → respuesta con fuentes, guardada
-  en su chat como cualquier pregunta), cada una por `direct` (el vector de SigLIP 2 de `imagenes` y la búsqueda de
-  `data`; un texto que nombra una materia, reglas de la 057, busca solo entre sus imágenes; imagen → texto busca solo
-  en los fragmentos de los PIAA de las materias de las imágenes vecinas, `Question.documents`) o por `bridge` (el RAG
-  de texto lleva a los documentos y estos a las imágenes de sus materias, ordenadas por el mejor fragmento; una imagen
-  la describe antes el modelo de visión, o va como adjunto de la 048). `imagenes` caído → 503 solo en lo que lo usa.
-  CLI: `prueba-chunking images` y `prueba-chunking evaluate-images` (Recall@k y MRR de las dos estrategias).
-
-## imagenes por dentro (feature 064)
-
-Un módulo de trabajo: **solo habla con `data`** (como `embeddings`, es el único que carga su modelo). Guía de uso en
-[guia-imagenes.md](guia-imagenes.md).
-
-- **Carpetas** (`adapters/local_folders.py`): `data/imagenes/<MATERIA>/`, una por materia con su nombre plegado
-  (`domain/names.py`: mayúsculas, sin tildes ni signos; `BIOQUÍMICA` y `BIOQUIMICA` son `BIOQUIMICA`). `POST /folders`
-  las crea para las materias que `data` conoce (`GET /data/documents/courses`: la `actividad` de cada JSON parseado,
-  con su PIAA) y deja un `LEEME.txt`. La descripción de una imagen es su `.txt` o su nombre de archivo.
-- **Corridas** (`domain/runner.py`, `plan.py`): sincronizan. Una `IMAGEN` por contenido (su sha256); su huella
-  (contenido, modelo, versión, materias, descripción) decide si se salta; lo que salió de las carpetas se borra. Las
-  `ASIGNATURA` van con `merge` y su `PERTENECE` a los PIAA; cada imagen se escribe sola (`replace`) con su archivo en
-  base64 (`contenido`) y su vector en `embedding_siglip2_base_patch16_224_768`, índice
-  `vec_imagen_siglip2_base_patch16_224_768`. Una imagen ilegible falla sola; sin modelo o sin data, la corrida se corta.
-- **Modelo** (`adapters/siglip_encoder.py`): `google/siglip2-base-patch16-224` diferido (torch, transformers, PIL),
-  en `.cache/imagenes`; los textos en minúsculas, rellenados a 64 tokens, como lo entrenaron.
-- **API**: `/health`, `/config`, `/folders`, `/runs` (fila de a una, `/processes`), `/vectors` (texto o imagen →
-  vector), `/images/{id}/file`.
-
 ## pipeline por dentro (features 028 y 044)
 
 - **Plantillas** (`PIPELINE`): etapas en orden. Una etapa es una tarea (`task`, una acción del catálogo), la espera de
@@ -471,16 +430,13 @@ cada `RECONNECT_EVERY` (5 s), y pasa a ser el real cuando Neo4j responde, sin re
 `HostGuard` (solo los hosts servidos) y `BodyLimit` (32 MiB por defecto). No hay autenticación: escucha en
 `127.0.0.1`. Ver [api.md](api.md).
 
-La CLI (`prueba-chunking`, `server/cli.py`) tiene siete comandos: la **consola** (por defecto), `serve` (solo el
+La CLI (`prueba-chunking`, `server/cli.py`) tiene cinco comandos: la **consola** (por defecto), `serve` (solo el
 servidor; nunca toca Docker), `ask` (una pregunta a un servidor que ya corre), `migrate-vectors` (055,
 `server/migrate.py`: mueve una vez los vectores de antes de la 055, directo sobre Neo4j, con el servidor parado;
 `--simulate` solo cuenta; vive en `server` porque necesita a `data` y a `embeddings`) y `migrate-experiments` (055 b,
 mismo archivo y mismas opciones: los experimentos de chunking a su forma con `EXP_DOCUMENTO`, y lo de antes de la 043
-sin uso, borrado). Desde la 064, `images` (texto → imagen, imagen → imagen e imagen → texto contra
-`/consultas/images/*`, `--strategy direct|bridge`) y `evaluate-images` (Recall@k y MRR de las dos estrategias sobre un
-archivo de casos; plantilla en `data/imagenes/casos.ejemplo.json`). `--ollama-url` (o `OLLAMA_URL`, por
-defecto `http://127.0.0.1:11434`) dice dónde está Ollama, para `/llm`; `--images` (por defecto `data/imagenes`), dónde
-están las imágenes de las materias.
+sin uso, borrado). `--ollama-url` (o `OLLAMA_URL`, por
+defecto `http://127.0.0.1:11434`) dice dónde está Ollama, para `/llm`.
 
 ## La consola
 

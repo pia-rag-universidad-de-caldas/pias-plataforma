@@ -75,7 +75,6 @@ def test_every_operation_is_in_one_resource_with_a_spanish_name(operations: Cata
         "progress",
         "vectors",
         "documents",
-        "images",
         "pipeline",
     ]
 

@@ -8,10 +8,8 @@
                                                       # every module under its prefix (docs at <prefix>/docs)
     uv run prueba-chunking ask "pregunta"             # one question to a running server (POST /consultas/ask): the
                                                       # answer and its sources (--k, --chat, --url, --sources)
-    uv run prueba-chunking images "texto"             # feature 064: the pictures of the courses closest to a text,
-                                                      # or to an image (--image), or asked with one (--image --ask);
-                                                      # --strategy direct|bridge
-    uv run prueba-chunking evaluate-images casos.json # Recall@k and MRR of both strategies over a file of cases
+    uv run prueba-chunking similar plan.pdf           # feature 065: the official documents most similar to a document
+                                                      # or a photo of one (--k, --order, --url)
     uv run prueba-chunking migrate-vectors            # once (feature 055): the vectors to their per-model shape
                                                       # (--simulate only counts)
     uv run prueba-chunking migrate-experiments        # once (feature 055 part b): the chunking experiments to their
@@ -33,14 +31,12 @@ from collections.abc import Callable
 from common.logs import LOG_LEVEL, LOG_LEVELS, configure_logging
 from data.api import ApiSettings as DataSettings
 from data.config import NEO4J_DATABASE, NEO4J_URL, NEO4J_USER, PASSWORD_VARIABLE
-from imagenes.adapters import project_folder
-from imagenes.config import IMAGES_FOLDER
 from ingesta.adapters import LocalFileAdapter, absolute_path, project_path, visible_url
 from ingesta.api import ApiSettings
 from ingesta.config import API_HOST, API_PORT, BASE, INGEST, MEMORY_NAME, sqlite_url
 from llm.config import OLLAMA_URL, OLLAMA_URL_VARIABLE
 
-from . import ask, evaluate_images, images, migrate
+from . import ask, migrate, similar
 from .app import DATA, MODULE_PREFIXES
 from .console import ConsoleSettings, run_console
 from .console.settings import GPU, GPUS
@@ -52,10 +48,8 @@ Command = Callable[[argparse.Namespace], int]
 type Subcommands = argparse._SubParsersAction[argparse.ArgumentParser]
 
 DB_HELP = "URL of the memory database (sqlite:///path, postgresql+psycopg://...); replaces --memory"
-COMMANDS = frozenset(
-    {"console", "serve", "ask", "images", "evaluate-images", "migrate-vectors", "migrate-experiments", "-h", "--help"}
-)
-INGESTA_OPTIONS = ("base", "ingest", "memory", "db", "images")  # serve options the console passes on to its server
+COMMANDS = frozenset({"console", "serve", "ask", "similar", "migrate-vectors", "migrate-experiments", "-h", "--help"})
+INGESTA_OPTIONS = ("base", "ingest", "memory", "db")  # serve options the console passes on to the server it starts
 GPU_VARIABLE = "OLLAMA_GPU"
 
 
@@ -112,7 +106,6 @@ def serve_all(args: argparse.Namespace) -> int:
         allowed_hosts=tuple(args.allowed_host),
         max_body_bytes=args.max_body_bytes,
         ollama_url=ollama_url(args),
-        images_folder=absolute_path(args.images) if args.images else project_folder(),
     )
     _warn_if_exposed(args.host)
     graph = open_graph(settings)
@@ -128,7 +121,6 @@ def serve_all(args: argparse.Namespace) -> int:
         print(f"Neo4j: {settings.data.url} ({settings.data.user})")
     print(f"Memory: {visible_url(settings.ingesta.memory)}")
     print(f"Ollama: {settings.ollama_url}")
-    print(f"Images: {settings.images_folder}")
     print("Docs: " + " | ".join(f"{settings.self_url}{prefix}/docs" for prefix in MODULE_PREFIXES))
     serve(settings, graph, args.host, args.port)
     return 0
@@ -166,7 +158,6 @@ def _server_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--base", help=f"input folder (default {BASE})")
     parser.add_argument("--ingest", help=f"output folder (default {INGEST})")
     parser.add_argument("--memory", help=f"SQLite memory file (default {INGEST}/{MEMORY_NAME})")
-    parser.add_argument("--images", metavar="FOLDER", help=f"the pictures of the courses (default {IMAGES_FOLDER})")
     parser.add_argument("--db", metavar="URL", help=DB_HELP)
     parser.add_argument("--neo4j-url", default=NEO4J_URL, help=f"Neo4j server (default {NEO4J_URL})")
     parser.add_argument("--neo4j-user", default=NEO4J_USER, help=f"default {NEO4J_USER}")
@@ -220,8 +211,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     api.set_defaults(function=serve_all)
     ask.add_parser(sub, ServerSettings.url_for(API_HOST, API_PORT))
-    images.add_parser(sub, ServerSettings.url_for(API_HOST, API_PORT))
-    evaluate_images.add_parser(sub, ServerSettings.url_for(API_HOST, API_PORT))
+    similar.add_parser(sub, ServerSettings.url_for(API_HOST, API_PORT))
     migrate.add_parser(sub)
     return parser
 

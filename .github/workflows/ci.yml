@@ -48,6 +48,6 @@ jobs:
           version: "0.13.7"
       # With every extra: Docling isn't installed here, but what it brings is what reads the documents.
       - name: Export the locked dependencies
-        run: uv export --locked --quiet --no-hashes --no-emit-project --extra data --extra chunk --extra embed --extra images --output-file requirements.txt
+        run: uv export --locked --quiet --no-hashes --no-emit-project --extra data --extra chunk --extra embed --output-file requirements.txt
       - name: Known vulnerabilities
         run: uvx pip-audit==2.10.1 --requirement requirements.txt --no-deps --disable-pip

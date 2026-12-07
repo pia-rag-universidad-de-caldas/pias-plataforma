@@ -16,7 +16,6 @@ PREFIXES = {
     "embeddings": ("/embeddings", "EMBEDDINGS_PATH"),
     "consultas": ("/consultas", "CONSULTAS_PATH"),
     "llm": ("/llm", "LLM_PATH"),
-    "imagenes": ("/imagenes", "IMAGENES_PATH"),
 }
 
 
@@ -35,14 +34,13 @@ def references(module: str) -> list[str]:
     return found
 
 
-@pytest.mark.parametrize("module", ["ingesta", "parsing", "chunking", "embeddings", "llm", "imagenes"])
+@pytest.mark.parametrize("module", ["ingesta", "parsing", "chunking", "embeddings", "llm"])
 def test_a_work_module_only_names_data(module: str) -> None:
     assert references(module) == []
 
 
 def test_consultas_names_only_the_modules_of_its_answers() -> None:
     """consultas (the RAG, apart from the processing chain) calls embeddings (the question's vector), llm (the answer)
-    and parsing (an attached document), and imagenes (texts and images as vectors, feature 064); what it needs of
-    chunking's work it reads in data (feature 060)."""
-    allowed = {"embeddings", "llm", "parsing", "imagenes"}
+    and parsing (an attached document); what it needs of chunking's work it reads in data (feature 060)."""
+    allowed = {"embeddings", "llm", "parsing"}
     assert [found for found in references("consultas") if found.rsplit(" → ", 1)[1] not in allowed] == []

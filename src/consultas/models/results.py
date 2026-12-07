@@ -1,11 +1,10 @@
 """What answering a question gives (POST /ask), what is read back of the stored chats, and (feature 060) where a
-question can be asked and what a comparison gives; (feature 064) what the queries with pictures give."""
+question can be asked and what a comparison gives."""
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal
 
-from .concepts import AttachmentUse, CourseMatch, ImageHit, ImageStrategy, LlmOptions, Source
+from .concepts import AttachmentUse, CourseMatch, LlmOptions, Source
 from .requests import Against
 from .stored import QuestionProperties
 
@@ -180,31 +179,3 @@ class ComparisonSummary:
     created: str
     panels: int  # how many
     models: list[str]  # their LLMs, in order and without repeating
-
-
-# The queries with pictures (feature 064).
-
-
-@dataclass(frozen=True)
-class ImageSearchResult:
-    """What a search of pictures found (POST /images/search), best first."""
-
-    strategy: ImageStrategy
-    query: Literal["text", "image"]
-    images: list[ImageHit]
-    model: str | None  # the multimodal model of imagenes (direct); None by the bridge
-    seconds: float
-    description: str | None = None  # bridge with an image: what the vision model saw (the text that searched)
-    courses: list[CourseMatch] = field(default_factory=list)  # direct with a text: the courses it named (only theirs)
-    sources: list[Source] = field(default_factory=list)  # bridge: the chunks whose documents led to the pictures
-
-
-@dataclass(frozen=True)
-class ImageAnswer:
-    """An image asked to the official documents (POST /images/ask): the answer, stored in its chat like any other, and
-    the corpus pictures like it (direct: those whose courses were searched; bridge: those of the cited documents)."""
-
-    strategy: ImageStrategy
-    answer: Answer
-    images: list[ImageHit]
-    description: str | None  # bridge: what the vision model saw in the image

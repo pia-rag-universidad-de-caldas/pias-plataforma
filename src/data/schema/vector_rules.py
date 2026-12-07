@@ -11,8 +11,7 @@ from data.models import Label
 
 LEGACY_PROPERTY = "embedding"  # where every vector lived before feature 055 (the migration moves it)
 MAX_DIMENSIONS = 4096  # what Neo4j admits
-# Official chunks, the vectors of embeddings experiments and the pictures of the courses (feature 064).
-VECTOR_LABELS = (Label.FRAGMENTOS, Label.EXP_EMBED, Label.IMAGEN)
+VECTOR_LABELS = (Label.FRAGMENTOS, Label.EXP_EMBED)  # official chunks, and the vectors of embeddings experiments
 _NAME = re.compile(r"vec_[a-z0-9_]{1,120}")
 _PROPERTY = re.compile(r"embedding_[a-z0-9_]{1,120}")
 

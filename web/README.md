@@ -17,19 +17,15 @@ con su token).
 
 ## Pantallas
 
-- **Chat** (`#chat`): chats (`GET/DELETE /consultas/chats`), preguntar (`POST /consultas/ask`) con adjuntos (pdf, docx,
-  doc, png, jpg, webp; hasta 4 y 20 MiB, en base64), cada respuesta con citas `[n]` enlazadas a sus fuentes (documento,
-  PIAA, curso, páginas, puntaje, fragmento), los cursos que nombró la pregunta (057), lo que buscó cada adjunto, el
-  modelo y los tiempos. Cada **imagen adjunta** trae primero las imágenes del corpus más parecidas
-  (`POST /consultas/images/search`, `direct`, 4), la primera resaltada como «La más parecida»; si la imagen va sola y
-  tiene parecidas, la respuesta sale de `POST /consultas/images/ask` (`direct`, en el mismo chat): las materias de esas
-  imágenes eligen los PIAA que se buscan. Si no se pueden buscar imágenes (sin el extra `images` o sin imágenes
-  embebidas), lo dice y la pregunta va a `POST /consultas/ask` como antes. Al reabrir un chat no se ven: no se guardan.
-  Una pregunta sin adjuntos que **pide imágenes** («muéstrame una imagen de álgebra lineal», «¿hay fotos de…?»,
-  «imágenes de cardiología»; `wantsImages` en `src/image-query.js`) las busca por texto
-  (`POST /consultas/images/search`, `direct`, con lo que se quiere ver sin el pedido; si nombra materias, solo entre
-  sus imágenes) y no pasa por el LLM, que no puede mostrarlas; esa búsqueda no se guarda en el chat. Si no encuentra
-  imágenes, se pregunta a los PIAA como siempre.
+- **Chat** (`#chat`): chats (`GET/DELETE /consultas/chats`), preguntar (`POST /consultas/ask`) buscando hasta 50 fuentes
+  (`k=50`; la respuesta puede citar menos si no superan el puntaje mínimo), con adjuntos (pdf, docx, doc, png, jpg,
+  webp; hasta 4 y 20 MiB, en base64), cada respuesta con citas `[n]` enlazadas a sus fuentes (documento, PIAA, curso,
+  páginas, puntaje, fragmento), los cursos que nombró la pregunta (057), lo que buscó cada adjunto, el modelo y los
+  tiempos.
+- **Documentos parecidos** (`#parecidos`, 065): subir un documento (pdf, docx, doc) o la foto o el escaneo de uno
+  (png, jpg, webp, tiff, bmp) a `POST /consultas/similar`; los PIAA más parecidos con sus barras de contenido,
+  estructura y combinado, los títulos en común y los fragmentos que más se parecen (`src/similar.js`, puro, y
+  `src/similar-view.js`). Una imagen que no es de un documento vuelve con 422 y se dice por qué. No guarda nada.
 - **Comparar LLMs** (`#comparar`, 061): de 1 a 4 paneles (agregar, quitar, duplicar; etiqueta editable, «Panel N» por
   defecto), cada uno con su **modelo LLM** (los admitidos y descargados de `GET /llm/models`; se pueden repetir),
   temperatura y `k` opcionales, **dónde busca** («Oficial» o un experimento de chunking) y **con qué embeddings** (para

@@ -2,9 +2,8 @@
 
     POST   {data}/vectors/search {index, vector, k, experiment?, sha256s?}   (the closest chunks; 404: no index yet)
     POST   {data}/documents/search {text, k}                      (the documents of the courses a text names, 057)
+    GET    {data}/documents/outlines?page&per_page                (the titles of every chunked document, 065)
     GET    {data}/progress/embeddings?property=&per_page=1        (official documents with a model's vectors, 060)
-    POST   {data}/images/search {index, vector, k, sha256s?}      (the closest pictures; 404: no index yet, 064)
-    POST   {data}/images/by-documents {sha256s, k}                (the pictures of the courses of some documents, 064)
     POST   {data}/batch                                           (a question with its chat and citations, all at once)
     GET    {data}/nodes/{label}?page&per_page                     GET {data}/nodes/{label}/{id}[?omit=...]
     GET    {data}/nodes/{label}/{id}/relationships                DELETE {data}/nodes/{label}/{id}
@@ -18,15 +17,15 @@ from collections.abc import Iterator, Mapping, Sequence
 import httpx
 
 from common.http import BaseHttpClient, ErrorPolicy, Json, QueryParams, paginate, segment
-from consultas.config import LIST_PAGE
+from consultas.config import LIST_PAGE, OUTLINE_PAGE
 from consultas.models import (
     ChunkingExperiment,
     CourseMatch,
     Coverage,
     DataDown,
+    DocumentOutline,
     GraphBatch,
     GraphLabel,
-    ImageHit,
     NodeKey,
     Rejected,
     Source,
@@ -91,6 +90,23 @@ class DataClient(BaseHttpClient):
             raise DataDown(f"it answered a search that isn't a list: {str(found)[:300]}")
         return [to.source(row, DataDown) for row in found]
 
+    def outlines(self) -> list[DocumentOutline]:
+        """GET /documents/outlines (feature 065), every page; [] from a data without that route (before 065)."""
+        found: list[DocumentOutline] = []
+        page = 1
+        while True:
+            response = self._request("GET", "/documents/outlines", params=(("page", page), ("per_page", OUTLINE_PAGE)))
+            if response is None:
+                return found
+            body = self._json(response)
+            if not isinstance(body, dict) or not isinstance(body.get("documents"), list):
+                raise DataDown(f"it answered outlines that aren't a page: {str(body)[:300]}")
+            found += [to.outline(row, DataDown) for row in body["documents"]]
+            pages = body.get("pages")
+            if not isinstance(pages, int) or page >= pages:
+                return found
+            page += 1
+
     def courses(self, text: str, k: int) -> list[CourseMatch]:
         """POST /documents/search (feature 057); [] from a data without that route (before 057)."""
         response = self._request("POST", "/documents/search", body={"text": text, "k": k})
@@ -100,26 +116,6 @@ class DataClient(BaseHttpClient):
         if not isinstance(found, list):
             raise DataDown(f"it answered a document search that isn't a list: {str(found)[:300]}")
         return [to.course(row, DataDown) for row in found]
-
-    def images(self, index: str, vector: list[float], k: int, sha256s: Sequence[str] | None = None) -> list[ImageHit]:
-        """POST /images/search (feature 064); [] without the index (no picture was embedded with that model yet)."""
-        body: dict[str, object] = {"index": index, "vector": vector, "k": k}
-        if sha256s is not None:
-            body["sha256s"] = list(sha256s)
-        response = self._request("POST", "/images/search", body=body)
-        if response is None:
-            return []
-        return self._hits(self._json(response))
-
-    def images_of(self, sha256s: Sequence[str], k: int) -> list[ImageHit]:
-        """POST /images/by-documents (feature 064); [] from a data without that route."""
-        response = self._request("POST", "/images/by-documents", body={"sha256s": list(sha256s), "k": k})
-        return [] if response is None else self._hits(self._json(response))
-
-    def _hits(self, found: Json) -> list[ImageHit]:
-        if not isinstance(found, list):
-            raise DataDown(f"it answered a search of pictures that isn't a list: {str(found)[:300]}")
-        return [to.image_hit(row, DataDown) for row in found]
 
     def coverage(self, vector_property: str) -> Coverage:
         """Only the counts: one sha256 of the page is read."""

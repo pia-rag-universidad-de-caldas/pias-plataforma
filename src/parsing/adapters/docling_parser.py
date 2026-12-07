@@ -20,13 +20,14 @@ from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 from io import BytesIO
 
-from parsing.config import PARSING, ParsingConfig
+from parsing.config import IMAGE_PREVIEW_TYPES, PARSING, ParsingConfig
 from parsing.models import PageCoverage, ParsedOutput, ParseError, Parser, ParserUnavailable, StoredParse
 
 from .roman_titles import Docling, promote_roman_titles
 
 MISSING = "Docling is not installed: uv sync --extra parse"
 NO_LIBREOFFICE = "LibreOffice is not installed: Docling needs it to convert .doc files"
+NO_OCR = "the OCR engine is not installed (onnxruntime and rapidocr, the parse extra): an image can't be read"
 _COMPLETE = "success"
 _ACCEPTED = {_COMPLETE, "partial_success"}  # docling's ConversionStatus values that leave a document
 _NO_RESOURCES = {errno.ENOSPC, errno.ENOMEM, errno.EMFILE, errno.ENFILE}
@@ -47,6 +48,11 @@ def is_infrastructure(error: BaseException) -> bool:
             return True
         current = current.__cause__ or current.__context__
     return False
+
+
+def is_image(name: str) -> bool:
+    """Whether the file is a picture (feature 065), by its extension."""
+    return name.rsplit(".", 1)[-1].lower() in IMAGE_PREVIEW_TYPES if "." in name else False
 
 
 def pages_of(item: Docling) -> list[int]:
@@ -152,9 +158,10 @@ class DoclingParser(Parser):
             do_chart_extraction=config.chart_extraction,
         )
         pdf.heading_hierarchy_options.enabled = config.heading_hierarchy
-        built = converter.DocumentConverter(
-            format_options={formats.InputFormat.PDF: converter.PdfFormatOption(pipeline_options=pdf)}
-        )
+        format_options = {formats.InputFormat.PDF: converter.PdfFormatOption(pipeline_options=pdf)}
+        if ocr:  # a picture of a document (feature 065) is a page with no text layer: only the OCR pass reads it
+            format_options[formats.InputFormat.IMAGE] = converter.ImageFormatOption(pipeline_options=pdf)
+        built = converter.DocumentConverter(format_options=format_options)
         built.initialize_pipeline(formats.InputFormat.PDF)  # loads the models: missing ones aren't a PDF's fault
         return built
 
@@ -174,7 +181,26 @@ class DoclingParser(Parser):
         return self._parse(name, content, previous, None)
 
     def preview(self, name: str, content: bytes, max_pages: int) -> ParsedOutput:
+        if is_image(name):
+            return self._image(name, content)
         return self._parse(name, content, None, max_pages)
+
+    def _image(self, name: str, content: bytes) -> ParsedOutput:
+        """A photo or a scan of a page (feature 065): one page, read with OCR of the full page."""
+        if not self.ocr_available():
+            raise ParserUnavailable(NO_OCR)
+        try:
+            result = self._convert(True, name, content, None)
+        except (ParseError, ParserUnavailable):
+            raise
+        except Exception as e:  # a corrupt or unreadable picture
+            message = f"{type(e).__name__}: {e}".strip()
+            raise (ParserUnavailable(message) if is_infrastructure(e) else ParseError(message)) from e
+        document = result.document
+        found = text_pages(document)
+        reason = _reason(result) if _status(result) != _COMPLETE else None
+        coverage = PageCoverage(total=1, processed=1, without_text=[] if found else [1], reason=reason)
+        return ParsedOutput(document.export_to_dict(), coverage, [1] if found else [])
 
     def _parse(self, name: str, content: bytes, previous: StoredParse | None, limit: int | None) -> ParsedOutput:
         if name.lower().endswith(".doc") and "doc" in self.unavailable_types():

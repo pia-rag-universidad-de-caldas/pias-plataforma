@@ -46,12 +46,6 @@ Comparisons (feature 060): one question to up to four panels; each panel's CONSU
 
     (:COMPARACION)-[:COMPARA {panel, etiqueta}]->(:CONSULTA)
 
-Images (feature 064): a picture of a course, put by hand in its folder; the course is the ASIGNATURA of the original
-design, linked to the PIAA of its documents (PERTENECE, which the schema already had). ILUSTRA is not composition:
-deleting a course never deletes its pictures, and the other way round.
-
-    (:IMAGEN)-[:ILUSTRA]->(:ASIGNATURA)-[:PERTENECE]->(:PIAA)-[:ES]->(:JSON)
-
 `HACE PARTE` from the original design is written `HACE_PARTE`: a type with a space would need backticks everywhere.
 """
 
@@ -89,7 +83,6 @@ RELATIONSHIPS: tuple[RelationshipDefinition, ...] = (
     RelationshipDefinition(_T.EXP_TIENE_VECTOR, _L.EXP_CHUNK, _L.EXP_EMBED),  # feature 055
     RelationshipDefinition(_T.EXP_GENERA_VECTOR, _L.EXP_EMBEDDINGS, _L.EXP_EMBED),
     RelationshipDefinition(_T.COMPARA, _L.COMPARACION, _L.CONSULTA),  # feature 060
-    RelationshipDefinition(_T.ILUSTRA, _L.IMAGEN, _L.ASIGNATURA),  # feature 064
 )
 
 # Relationships that mean "is part of": a batch's `replace_from` deletes what hangs from a node through them. The

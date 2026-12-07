@@ -102,6 +102,11 @@ def test_the_mime_gives_the_extension_of_a_name_without_one(client: TestClient, 
     assert parser.asked[-1][0] == "plan.pdf"
 
 
+def test_a_picture_of_a_document_is_previewed_too(client: TestClient, parser: PreviewParser) -> None:
+    answer = client.post("/preview", json=body("foto", mime="image/jpeg"))
+    assert answer.status_code == 200 and answer.json()["name"] == "foto.jpg"
+
+
 def test_a_long_pdf_is_truncated(fake_data: FakeData) -> None:
     app = create_app(FakeSettings("http://server", data=fake_data), PreviewParser(total=PREVIEW_MAX_PAGES + 5))
     with TestClient(app) as client:
@@ -111,7 +116,7 @@ def test_a_long_pdf_is_truncated(fake_data: FakeData) -> None:
 @pytest.mark.parametrize(
     ("sent", "code"),
     [
-        (body("foto.png", mime="image/png"), 415),
+        (body("foto.gif", mime="image/gif"), 415),
         (body(content=b""), 422),
         ({**body(), "content": "no es base64!"}, 422),
         ({**body(), "other": 1}, 422),

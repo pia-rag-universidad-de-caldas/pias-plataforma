@@ -1,6 +1,6 @@
 """POST /documents/search (feature 057): the chunked documents whose course matches the words of a text; POST
 /documents/select (feature 062): the documents of a universe (parsed or chunked) that follow a selection; GET
-/documents/courses (feature 064): the course of every PIAA document. Read only.
+/documents/outlines (feature 065): the titles of each chunked document, in order. Read only.
 
 consultas asks the first with the question, to search only the chunks of the course the question names; the pipeline
 asks the second which documents it hands to chunking and embeddings (data chooses nothing: it answers)."""
@@ -9,14 +9,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from data.api.dependencies import Graph
+from data.api.dependencies import Graph, Paginated
 from data.api.schemas import (
     NEO4J_DOWN,
-    CourseRow,
     DocumentHit,
+    DocumentOutline,
     DocumentSearch,
     DocumentSelect,
     FileSelection,
+    OutlinePage,
     SelectedDocuments,
     error,
 )
@@ -67,15 +68,29 @@ def search(documents: Documents, body: DocumentSearch) -> list[DocumentHit]:
     return [_hit(row) for row in documents.search(body.text, body.k)]
 
 
-@router.get("/courses", responses={503: error(NEO4J_DOWN)})
-def courses(documents: Documents) -> list[CourseRow]:
-    """The course (`actividad`, as embeddings read it from the header) of every PIAA document that has one, with its
-    PIAA and its JSON, ordered by name: one row per document. The names come as they were read (BIOQUÍMICA and
-    BIOQUIMICA are two names): whoever groups them decides what a course is (imagenes, feature 064)."""
-    return [
-        CourseRow(str(row["name"]), _text(row, "activity_code"), str(row["piaa"]), str(row["sha256"]))
-        for row in documents.courses()
+def _headings(value: object) -> list[str]:
+    return [str(h) for h in value if h is not None and str(h).strip()] if isinstance(value, list) else []
+
+
+@router.get("/outlines", responses={503: error(NEO4J_DOWN)})
+def outlines(documents: Documents, pagination: Paginated) -> OutlinePage:
+    """The chunked documents, ordered by sha256, a page at a time, each one with its course, its file, its PIAA and its
+    outline: the last title of each of its sections (SECCION), in order. consultas compares it with the titles of an
+    uploaded document (feature 065)."""
+    total = documents.count_outlines()
+    rows = documents.outlines(pagination.skip, pagination.per_page)
+    found = [
+        DocumentOutline(
+            sha256=str(row["sha256"]),
+            name=_text(row, "name"),
+            activity_code=_text(row, "activity_code"),
+            origin=_text(row, "origin"),
+            code=_text(row, "code"),
+            headings=_headings(row.get("headings")),
+        )
+        for row in rows
     ]
+    return OutlinePage(total=total, pages=-(-total // pagination.per_page), documents=found)
 
 
 def _selection(files: FileSelection) -> Selection:

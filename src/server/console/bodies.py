@@ -93,6 +93,7 @@ TEMPLATES: dict[tuple[str, str, str], JsonValue] = {
     ("embeddings", "POST", "/vectors"): {"texts": [""]},
     ("consultas", "POST", "/search"): {"question": "", "k": 5},
     ("consultas", "POST", "/ask"): {"question": ""},
+    ("consultas", "POST", "/similar"): {"file": {"name": "", "content": ""}},
     ("consultas", "POST", "/compare"): {"question": "", "panels": [{"label": "Panel 1"}, {"label": "Panel 2"}]},
     ("consultas", "PUT", "/config"): {"k": 5, "min_score": 0.3, "history": 3},
     ("consultas", "PATCH", "/config"): {"min_score": 0.3},

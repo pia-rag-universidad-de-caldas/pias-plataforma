@@ -1,12 +1,12 @@
-// Arranque del front: ajustes, cliente, pestañas (#chat, #imagenes, #comparar, #carga), estado del servidor y avisos.
+// Arranque del front: ajustes, cliente, pestañas (#chat, #comparar, #carga, #parecidos), estado del servidor y avisos.
 
 import config from "../config.js";
 import { createApi } from "./api.js";
 import { createChat } from "./chat.js";
 import { createCompare } from "./compare.js";
 import { h, replace } from "./dom.js";
-import { createImages } from "./images.js";
 import { loadSettings, saveSettings } from "./settings.js";
+import { createSimilar } from "./similar-view.js";
 import { createUpload } from "./upload.js";
 
 const HEALTH_EVERY = 30000; // ms
@@ -60,15 +60,9 @@ async function checkHealth() {
 
 const screens = {
   chat: createChat(document.getElementById("chat"), api, { onError: showError }),
-  imagenes: createImages(document.getElementById("imagenes"), api, {
-    onError: showError,
-    onOpenChat: (id) => {
-      screens.chat.open(id);
-      location.hash = "#chat";
-    },
-  }),
   comparar: createCompare(document.getElementById("comparar"), api, { onError: showError, storage: storage() }),
   carga: createUpload(document.getElementById("carga"), api, { onError: showError }),
+  parecidos: createSimilar(document.getElementById("parecidos"), api, { onError: showError }),
 };
 
 function route() {

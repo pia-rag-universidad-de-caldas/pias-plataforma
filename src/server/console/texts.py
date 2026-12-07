@@ -29,9 +29,6 @@ MODULES: dict[str, Text] = {
     ),
     "llm": Text("llm", "Los modelos de lenguaje en Ollama: modelos admitidos, descargas, configuración activa y chat."),
     "embeddings": Text("embeddings", "Vectores de los chunks oficiales y de experimentos, en data; texto a vector."),
-    "imagenes": Text(
-        "imágenes", "Las imágenes de cada materia (SigLIP 2): carpetas, corridas y texto o imagen a vector."
-    ),
     "pipeline": Text("pipeline", "Plantillas de etapas, corridas del pipeline, lo que espera a cada actor."),
     "consultas": Text("consultas", "Preguntas respondidas con los documentos oficiales, citando sus fuentes, y chats."),
 }
@@ -60,21 +57,14 @@ RESOURCES: dict[tuple[str, str], Text] = {
     ("llm", "config"): Text("configuración activa", "Modelo, temperatura, contexto, largo de respuesta y prompt."),
     ("llm", "chat"): Text("chat", "Mandar mensajes (e imágenes, con un modelo de visión) y leer la respuesta."),
     ("embeddings", "vectors"): Text("vectores", "Convertir textos en vectores con el modelo activo."),
-    ("imagenes", "processes"): PROCESSES,
-    ("imagenes", "health"): Text("estado", "Si el modelo multimodal está instalado y descargado, la carpeta y data."),
-    ("imagenes", "config"): Text("configuración", "El modelo, sus dimensiones, su índice, la carpeta y los tipos."),
-    ("imagenes", "folders"): Text("carpetas", "Una carpeta por materia en data/imagenes/, para poner sus imágenes."),
-    ("imagenes", "runs"): Text("corridas", "Sincronizar las carpetas con data: embeber lo nuevo, borrar lo quitado."),
-    ("imagenes", "vectors"): Text("vectores", "Convertir textos o imágenes en vectores del mismo espacio."),
-    ("imagenes", "images"): Text("imágenes", "El archivo de una imagen guardada en data."),
-    ("consultas", "images"): Text(
-        "imágenes", "Texto o imagen → imágenes de las materias, e imagen → respuesta (directa o por el puente)."
-    ),
     ("consultas", "health"): Text(
         "estado", "Si embeddings, llm, data, parsing (para adjuntos) y chunking (destinos) responden."
     ),
     ("consultas", "search"): Text("búsqueda", "Los fragmentos más parecidos a una pregunta, sin LLM."),
     ("consultas", "ask"): Text("preguntar", "Una pregunta respondida por el LLM con los fragmentos como fuentes."),
+    ("consultas", "similar"): Text(
+        "documentos parecidos", "Los PIAA más parecidos a un documento o a la foto de uno, por contenido y estructura."
+    ),
     ("consultas", "chats"): Text("chats", "Las conversaciones guardadas, con sus preguntas y fuentes."),
     ("consultas", "targets"): Text("destinos", "Dónde se puede preguntar: lo oficial por modelo y los experimentos."),
     ("consultas", "compare"): Text("comparar", "Una pregunta a hasta 4 paneles, cada uno con su destino y su LLM."),
@@ -104,7 +94,6 @@ RESOURCES: dict[tuple[str, str], Text] = {
     ),
     ("data", "documents"): Text("documentos", "Los documentos por el curso del que hablan (nombre o código)."),
     ("data", "vectors"): Text("vectores", "Los índices vectoriales que pide embeddings y la búsqueda por similitud."),
-    ("data", "images"): Text("imágenes", "Las imágenes de las materias: búsqueda por vector y las de unos documentos."),
     ("chunking", "health"): Text("estado", "Si docling-core está instalado y si data responde."),
     ("chunking", "experiments"): Text(
         "experimentos", "Chunkear documentos parseados con una configuración, aparte de lo oficial, y comparar."
@@ -234,21 +223,15 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "sha256s, pages (con per_page) o sample (con seed se repite); filtros del RAW (tipo, año, mes, semana) con "
         "all, pages o sample. exclude_experiment quita los que ese experimento de chunking ya tiene.",
     ),
+    ("data", "GET", "/documents/outlines"): Text(
+        "títulos por documento",
+        "Cada documento chunkeado con su curso, su archivo, su PIAA y el último título de cada sección, en orden. Es "
+        "lo que usa consultas para comparar la estructura de un documento subido (065).",
+    ),
     ("data", "GET", "/documents/periods"): Text(
         "años, meses y semanas",
         "Los años, meses y semanas (del RAW) de los JSON parseados o chunkeados, con cuántos documentos tiene cada "
         "uno: lo que pueden tomar year, month y week de una selección. exclude_experiment quita los de ese.",
-    ),
-    ("data", "GET", "/documents/courses"): Text(
-        "materias", "La materia (actividad) de cada PIAA parseado, con su código y su documento: las de imagenes."
-    ),
-    ("data", "POST", "/images/search"): Text(
-        "buscar imágenes",
-        "Las imágenes más cercanas a un vector (de un texto o una imagen) en un índice de IMAGEN; con sha256s, solo "
-        "las de las materias de esos documentos.",
-    ),
-    ("data", "POST", "/images/by-documents"): Text(
-        "imágenes de unos documentos", "Las imágenes de las materias de esos documentos, sin puntaje."
     ),
     ("data", "GET", "/progress/experiment-embeddings"): Text(
         "avance de un experimento de embeddings",
@@ -340,7 +323,7 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ),
     # consultas (feature 048)
     ("consultas", "GET", "/health"): Text(
-        "ver estado", "Si embeddings, llm, data, parsing (adjuntos), imagenes y chunking (destinos) responden."
+        "ver estado", "Si embeddings, llm, data, parsing (adjuntos) y chunking (destinos) responden."
     ),
     ("consultas", "POST", "/search"): Text(
         "buscar",
@@ -353,17 +336,11 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "y no llama al LLM. Guarda la pregunta en su chat (con against, como laboratorio). Con attachments, "
         "responde qué se parece a los documentos o imágenes adjuntos; nunca los guarda, solo sus nombres.",
     ),
-    ("consultas", "POST", "/images/search"): Text(
-        "buscar imágenes",
-        "Las imágenes de las materias más parecidas a un texto (text) o a una imagen (image: {name, content en "
-        "base64}). strategy direct: el espacio compartido de SigLIP 2 (un texto que nombra una materia busca solo "
-        "entre las suyas); bridge: por el texto (los fragmentos que encuentra y las materias de sus documentos).",
-    ),
-    ("consultas", "POST", "/images/ask"): Text(
-        "preguntar con una imagen",
-        "Qué dicen los documentos oficiales de lo que muestra la imagen, citando sus fuentes y guardando la pregunta "
-        "en su chat. direct: busca en los PIAA de las materias de las imágenes del corpus más parecidas; bridge: un "
-        "modelo de visión de llm la describe y esa descripción busca.",
+    ("consultas", "POST", "/similar"): Text(
+        "documentos parecidos",
+        "Los documentos oficiales más parecidos a file (JSON: {name, content en base64, mime}): un pdf, docx o doc, o "
+        "la foto o el escaneo de uno (una imagen que no es de un documento se rechaza). Puntaje de contenido, de "
+        "estructura (sus títulos) y combinado; no guarda nada. Se abre en la web.",
     ),
     ("consultas", "GET", "/targets"): Text(
         "ver destinos",
@@ -388,34 +365,6 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
     ("consultas", "PATCH", "/config"): Text("modificar configuración", "Solo lo enviado; lo demás queda como está."),
     ("consultas", "DELETE", "/config"): Text("volver a la de defecto", "Borra la configuración puesta."),
     ("embeddings", "GET", "/processes"): PROCESSES,
-    # imagenes (feature 064)
-    ("imagenes", "GET", "/health"): Text(
-        "ver estado", "Si torch, transformers y pillow están, si el modelo está descargado, la carpeta y data."
-    ),
-    ("imagenes", "GET", "/config"): Text("ver configuración", "Modelo, dimensiones, índice, carpeta, tipos y límites."),
-    ("imagenes", "GET", "/folders"): Text(
-        "ver carpetas", "Cada carpeta de materia, cuántas imágenes tiene y si data conoce su materia."
-    ),
-    ("imagenes", "POST", "/folders"): Text(
-        "crear carpetas",
-        "Una carpeta por materia que data conoce (o las de courses), y el LEEME.txt; no toca las que existen.",
-    ),
-    ("imagenes", "POST", "/runs"): Text(
-        "lanzar corrida",
-        "Sincroniza las carpetas con data: embebe lo nuevo, salta lo que no cambió y borra lo quitado. simulate "
-        "solo cuenta; force vuelve a embeber todo.",
-    ),
-    ("imagenes", "GET", "/runs"): Text("listar corridas", "La más nueva primero, también las de antes de reiniciar."),
-    ("imagenes", "GET", "/runs/{id}"): Text("ver corrida", "Estado, avance, fallos y carpetas sin materia."),
-    ("imagenes", "DELETE", "/runs/{id}"): Text("sacar de la fila", "Saca una corrida en cola; la que corre sigue."),
-    ("imagenes", "POST", "/runs/{id}/cancel"): Text(
-        "cancelar corrida", "Se detiene al terminar el lote en curso; lo ya guardado queda."
-    ),
-    ("imagenes", "POST", "/vectors"): Text(
-        "convertir en vectores", "Textos (texts) o imágenes en base64 (images), uno de los dos, al mismo espacio."
-    ),
-    ("imagenes", "GET", "/images/{id}/file"): Text("ver archivo", "El archivo de una imagen guardada, por su sha256."),
-    ("imagenes", "GET", "/processes"): PROCESSES,
     # llm (feature 047)
     ("llm", "GET", "/health"): Text("ver estado", "Si Ollama responde, su versión y su URL, y si data responde."),
     ("llm", "GET", "/models"): Text(

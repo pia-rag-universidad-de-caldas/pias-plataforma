@@ -20,4 +20,4 @@ def test_other_resources_keep_their_form() -> None:
 
 
 def test_the_screens_are_the_ones_the_web_routes() -> None:
-    assert [s.hash for s in SCREENS] == ["chat", "comparar", "carga"]  # web/src/main.js: screens
+    assert [s.hash for s in SCREENS] == ["chat", "comparar", "carga", "parecidos"]  # web/src/main.js: screens

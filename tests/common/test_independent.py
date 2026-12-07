@@ -6,7 +6,7 @@ from pathlib import Path
 
 import common
 
-MODULES = {"ingesta", "data", "parsing", "chunking", "embeddings", "llm", "pipeline", "consultas", "imagenes", "server"}
+MODULES = {"ingesta", "data", "parsing", "chunking", "embeddings", "llm", "pipeline", "consultas", "server"}
 
 
 def test_common_imports_no_module() -> None:

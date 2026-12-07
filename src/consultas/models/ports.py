@@ -1,5 +1,5 @@
 """What the domain asks of the other modules, and the errors of each side. Everything is implemented over HTTP
-(adapters/): embeddings, llm, data and, for the attachments, parsing; imagenes for the queries with pictures."""
+(adapters/): embeddings, llm, data and, for the attachments, parsing."""
 
 from collections.abc import Sequence
 from typing import ClassVar, Protocol
@@ -13,11 +13,9 @@ from .concepts import (
     EmbeddingModel,
     EmbeddingsExperiment,
     EmbeddingsRun,
-    ImageHit,
     LlmModel,
     LlmOptions,
     Message,
-    MultimodalVectors,
     PreviewedDocument,
     QuestionVector,
     Reply,
@@ -26,6 +24,7 @@ from .concepts import (
     Turn,
 )
 from .results import ChatDetail, ChatSummary, Comparison, ComparisonSummary
+from .similar import DocumentOutline
 
 
 class ConsultasError(Exception):
@@ -55,12 +54,6 @@ class DataDown(ModuleDown):
 
 class ParsingDown(ModuleDown):
     service = "parsing"
-
-
-class ImagenesDown(ModuleDown):
-    """imagenes doesn't answer, or its multimodal model can't be loaded (feature 064)."""
-
-    service = "imagenes"
 
 
 class NoVisionModel(ConsultasError):
@@ -104,6 +97,14 @@ class Previewer(Protocol):
 
     def preview(self, name: str, mime: str, content: bytes) -> PreviewedDocument:
         """InvalidQuestion if parsing can't read it (not a document, corrupt...), ParsingDown if it doesn't answer."""
+        ...
+
+
+class Outlines(Protocol):
+    """data: the titles of every chunked document (feature 065)."""
+
+    def outlines(self) -> list[DocumentOutline]:
+        """All of them, ordered by sha256 (data gives them a page at a time)."""
         ...
 
 
@@ -229,33 +230,4 @@ class ComparisonStore(Protocol):
 
     def delete(self, id: str) -> bool:
         """The comparison and its questions (not the chunks they cite); False if there was none."""
-        ...
-
-
-# Feature 064: the queries with pictures.
-
-
-class ImageVectors(Protocol):
-    """imagenes: texts and images in the same space of vectors (its multimodal model)."""
-
-    def texts(self, texts: Sequence[str]) -> MultimodalVectors:
-        """One vector per text, in order (what is longer than the model reads is cut)."""
-        ...
-
-    def images(self, contents: Sequence[bytes]) -> MultimodalVectors:
-        """One vector per image, in order; InvalidQuestion if one isn't an image it can read, ImagenesDown if its
-        model isn't installed or can't be loaded."""
-        ...
-
-
-class ImageFinder(Protocol):
-    """data: the pictures of the courses and the documents of those courses."""
-
-    def images(self, index: str, vector: list[float], k: int, sha256s: Sequence[str] | None = None) -> list[ImageHit]:
-        """The closest to the vector, best first; nothing if the index doesn't exist (no picture was embedded with
-        that model yet). `sha256s`: only the pictures of the courses of those documents."""
-        ...
-
-    def images_of(self, sha256s: Sequence[str], k: int) -> list[ImageHit]:
-        """The pictures of the courses of those documents, without a score (whoever asks orders them)."""
         ...

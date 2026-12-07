@@ -13,6 +13,8 @@
 | [guia-consola.md](guia-consola.md) | que una ruta nueva aparezca en el menú de la consola, y cómo nombrarla, darle cuerpo de ejemplo, progreso, autocompletado y bloqueos por servicio (`ollama`, `vectores`...); los servicios de Docker que levanta |
 | [guia-imagenes.md](guia-imagenes.md) | (064) las consultas texto → imagen, imagen → imagen e imagen → texto: dónde poner las imágenes de cada materia, cómo cargarlas, consultarlas por las dos estrategias (`direct`, `bridge`) y compararlas con `evaluate-images` |
 | [guia-data.md](guia-data.md) | paso a paso para cambiar el grafo: etiquetas, relaciones, composición, validaciones y cómo hacer que otro módulo escriba lo nuevo |
+| [guia-parecidos.md](guia-parecidos.md) | documentos parecidos (065): subir un documento o la foto de uno y traer los PIAA más parecidos por contenido y estructura; cuándo se rechaza una imagen |
+| [guia-windows.md](guia-windows.md) | ejecutar el proyecto en Windows desde cero (WSL, Docker, GPU, datos, consola) |
 | [duplicados-por-hash.md](duplicados-por-hash.md) | cómo se detectan y se resuelven los duplicados por contenido |
 
 Para el detalle de cada feature: `spec/features/NNN-*/`. Para la misión, el stack y el roadmap: `spec/constitution/`.

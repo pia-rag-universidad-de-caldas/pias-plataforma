@@ -38,7 +38,7 @@ _OLLAMA = frozenset({("POST", "/chat"), ("POST", "/models/pull"), ("DELETE", "/m
 # What runs imagenes' multimodal model (feature 064).
 _PICTURES = frozenset({"/runs", "/vectors"})
 # What turns a question into a vector (feature 048).
-_ASKS = frozenset({"/search", "/ask", "/compare"})
+_ASKS = frozenset({"/search", "/ask", "/compare", "/similar"})  # /similar: feature 065
 
 
 class _Reader(Protocol):

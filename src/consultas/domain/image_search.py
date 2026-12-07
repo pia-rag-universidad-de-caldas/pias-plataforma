@@ -86,7 +86,7 @@ def bridged(candidates: Sequence[ImageHit], sources: Sequence[Source], k: int) -
     return [hit for _, _, hit in placed[:k]]
 
 
-def similar(neighbours: Sequence[ImageHit]) -> str:
+def similar_to(neighbours: Sequence[ImageHit]) -> str:
     """What the corpus pictures like an image show, for its question: their descriptions and courses."""
     parts = []
     for hit in neighbours:
@@ -155,7 +155,7 @@ class ImageSearcher:
             neighbours = self.finder.images(vectors.index, _one(vectors), IMAGE_NEIGHBOURS)
             asked = text or IMAGE_QUESTION
             if neighbours:
-                asked = f"{asked} {similar(neighbours)}"
+                asked = f"{asked} {similar_to(neighbours)}"
             sha256s = in_order([hit.sha256s for hit in neighbours])[:MAX_COURSE_DOCUMENTS]
             answer = self.asker.ask(Question(asked, question.k, question.chat, question.llm, documents=tuple(sha256s)))
             return ImageAnswer(question.strategy, answer, neighbours, None)

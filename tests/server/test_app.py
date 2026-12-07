@@ -83,7 +83,7 @@ def test_the_root_goes_to_the_web_front(tmp_path: Path) -> None:
 
 def test_the_web_front_is_served(tmp_path: Path) -> None:
     answer = server(tmp_path).get("/web/")
-    assert "Consultas PIAA" in answer.text
+    assert "PIAA's RAG" in answer.text
 
 
 def test_a_script_of_the_front_is_javascript(tmp_path: Path) -> None:

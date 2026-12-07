@@ -35,6 +35,15 @@ def test_ask_answers_with_its_sources_and_stores_the_chat(client: TestClient, fa
     assert [(s["id"], s["order"], s["score"]) for s in question["sources"]] == [("f1", 1, 0.8)]
 
 
+def test_ask_searches_50_chunks_by_default(client: TestClient, fake: FakeModules) -> None:
+    fake.hits = [hit("f1", 0.8)]
+    answer = client.post("/ask", json={"question": "¿Cómo se evalúa?"}).json()
+    _, _, search = [r for r in fake.requests if r[1] == "/data/vectors/search"][-1]
+    assert isinstance(search, dict) and search["k"] == 50
+    [question] = client.get(f"/chats/{answer['chat']}").json()["questions"]
+    assert question["k"] == 50
+
+
 def test_ask_without_context_does_not_call_the_llm(client: TestClient, fake: FakeModules) -> None:
     found = client.post("/ask", json={"question": "a"}).json()
     assert (found["answer"], found["found"], found["model"]) == (NOT_FOUND, False, None)
@@ -157,10 +166,10 @@ def test_chats_are_listed_and_deleted_with_their_questions(client: TestClient, f
 
 def test_config_defaults_changes_and_goes_back(client: TestClient) -> None:
     found = client.get("/config").json()
-    assert (found["k"], found["prompt"], found["origin"]) == (5, PROMPT, "defecto")
+    assert (found["k"], found["prompt"], found["origin"]) == (50, PROMPT, "defecto")
     assert client.patch("/config", json={"k": 8}).json()["k"] == 8
     assert client.get("/config").json()["k"] == 8
-    assert client.put("/config", json={"min_score": 0.5}).json()["k"] == 5
+    assert client.put("/config", json={"min_score": 0.5}).json()["k"] == 50
     assert client.delete("/config").json()["origin"] == "defecto"
 
 

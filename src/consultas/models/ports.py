@@ -26,6 +26,7 @@ from .concepts import (
     Turn,
 )
 from .results import ChatDetail, ChatSummary, Comparison, ComparisonSummary
+from .similar import DocumentOutline
 
 
 class ConsultasError(Exception):
@@ -104,6 +105,14 @@ class Previewer(Protocol):
 
     def preview(self, name: str, mime: str, content: bytes) -> PreviewedDocument:
         """InvalidQuestion if parsing can't read it (not a document, corrupt...), ParsingDown if it doesn't answer."""
+        ...
+
+
+class Outlines(Protocol):
+    """data: the titles of every chunked document (feature 065)."""
+
+    def outlines(self) -> list[DocumentOutline]:
+        """All of them, ordered by sha256 (data gives them a page at a time)."""
         ...
 
 

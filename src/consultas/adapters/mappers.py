@@ -18,6 +18,7 @@ from consultas.models import (
     ConsultasConfig,
     CourseMatch,
     Coverage,
+    DocumentOutline,
     EmbeddingModel,
     EmbeddingsExperiment,
     EmbeddingsRun,
@@ -243,6 +244,22 @@ def course(raw: Json, error: type[ModuleDown]) -> CourseMatch:
         raise error(f"it answered a document search row without its sha256: {str(raw)[:300]}")
     return CourseMatch(
         sha256, text(body, "name"), text(body, "activity_code"), number(body, "score") or 0.0, text(body, "origin")
+    )
+
+
+def outline(raw: Json, error: type[ModuleDown]) -> DocumentOutline:
+    """A document of GET /data/documents/outlines (feature 065)."""
+    body = _object(raw, "a document outline", error)
+    sha256 = text(body, "sha256")
+    if sha256 is None:
+        raise error(f"it answered an outline without its sha256: {str(raw)[:300]}")
+    return DocumentOutline(
+        sha256,
+        text(body, "name"),
+        text(body, "activity_code"),
+        text(body, "origin"),
+        text(body, "code"),
+        texts(body, "headings"),
     )
 
 

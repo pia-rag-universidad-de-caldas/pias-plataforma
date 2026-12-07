@@ -8,7 +8,7 @@ import pytest
 from consultas_fakes import DESCRIPTION, PICTURE_INDEX, FakeModules, Row, hit, picture
 
 from consultas.config import IMAGE_QUESTION, MAX_IMAGE_BYTES
-from consultas.domain import Asker, ImageSearcher, bridged, checked_image, in_order, similar
+from consultas.domain import Asker, ImageSearcher, bridged, checked_image, in_order, similar_to
 from consultas.models import (
     Attachment,
     ImageHit,
@@ -71,7 +71,7 @@ def test_the_neighbours_are_told_by_their_description_and_courses() -> None:
         ImageHit("1", 0.9, "k.png", None, None, "ciclo   de krebs", [], ["BIOQUÍMICA"], []),
         ImageHit("2", 0.8, "m.png", None, None, None, [], [], []),
     ]
-    assert similar(neighbours) == "La imagen se parece a: ciclo de krebs (BIOQUÍMICA); m.png."
+    assert similar_to(neighbours) == "La imagen se parece a: ciclo de krebs (BIOQUÍMICA); m.png."
 
 
 @pytest.mark.parametrize(

@@ -115,6 +115,7 @@ class FakeModules:
     # Feature 064
     pictures: list[Row] = field(default_factory=list)  # data's pictures: /images/search and /images/by-documents
     unreadable_images: bool = False  # POST /imagenes/vectors with images: 422
+    outlines: list[Row] = field(default_factory=list)  # GET /data/documents/outlines (feature 065), one page each 1
 
     # data
 
@@ -176,6 +177,12 @@ class FakeModules:
                 if wanted & _documents(p)
             ]
             return httpx.Response(200, json=found[: body["k"]])
+        if request.method == "GET" and parts == ["documents", "outlines"]:
+            page = int(request.url.params.get("page", "1"))
+            found = self.outlines[page - 1 : page]
+            return httpx.Response(
+                200, json={"total": len(self.outlines), "pages": len(self.outlines), "documents": found}
+            )
         if request.method == "POST" and parts == ["documents", "search"]:
             return httpx.Response(200, json=self.courses[: body["k"]])
         if request.method == "POST" and parts == ["batch"]:

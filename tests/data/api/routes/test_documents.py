@@ -91,3 +91,23 @@ def test_periods_answer_years_months_and_weeks(data_client: DataClient) -> None:
 
 def test_periods_without_an_experiment_that_isnt_there_is_404(data_client: DataClient) -> None:
     assert data_client([]).get("/documents/periods", params={"exclude_experiment": "nope"}).status_code == 404
+
+
+OUTLINE: GraphRow = {
+    "sha256": "a",
+    "name": "BIOQUÍMICA",
+    "activity_code": None,
+    "origin": "2020/x.pdf",
+    "code": "000944",
+    "headings": ["I. OBJETIVOS", None, "II. METODOLOGÍA"],
+}
+
+
+def test_outlines_answer_a_page_of_documents_with_their_titles(data_client: DataClient) -> None:
+    answer = data_client([{"total": 3}], [OUTLINE]).get("/documents/outlines", params={"per_page": 2})
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "total": 3,
+        "pages": 2,
+        "documents": [{**OUTLINE, "headings": ["I. OBJETIVOS", "II. METODOLOGÍA"]}],
+    }

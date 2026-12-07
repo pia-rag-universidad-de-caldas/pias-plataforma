@@ -130,3 +130,41 @@ export function dateTime(iso) {
   if (!iso || Number.isNaN(when.getTime())) return iso ?? "";
   return when.toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" });
 }
+
+/** El botón de las fuentes de una respuesta (066): "Ver todas las fuentes (3)" / "Ocultar fuentes (3)". */
+export function sourcesLabel(count, open) {
+  return open ? `Ocultar fuentes (${count})` : `Ver todas las fuentes (${count})`;
+}
+
+/**
+ * Las opciones del selector «Modelo de IA» (066): GET /llm/models y GET /llm/config → {options: [nombres], selected}.
+ * Los admitidos que Ollama tiene, el de la configuración por defecto primero; el activo, seleccionado (y en la lista
+ * aunque no esté descargado: es el que usaría el servidor). Sin nada: `selected` vacío (el servidor decide).
+ */
+export function modelChoices(models, config) {
+  const installed = (models?.admitted ?? []).filter((m) => m.installed);
+  const names = [...installed].sort((a, b) => Number(Boolean(b.default)) - Number(Boolean(a.default))).map((m) => m.name);
+  const active = config?.model || "";
+  if (active && !names.includes(active)) names.unshift(active);
+  return { options: names, selected: active || names[0] || "" };
+}
+
+const LLM_DOWN = /\bllm is not answering\b/i;
+
+/**
+ * El error de una consulta para la persona (066), distinto de «no hay información»: {title, detail}. Sin respuesta
+ * del servidor (status 0), el servicio del modelo caído (503 de llm), otro servicio caído (503) o lo demás.
+ */
+export function failureText(error) {
+  const detail = error?.message ?? String(error ?? "");
+  if (error?.status === 0) {
+    return { title: "🔌 No se pudo conectar con el servidor. Revisa tu conexión o que el servidor esté encendido e inténtalo de nuevo.", detail };
+  }
+  if (error?.status === 503 && LLM_DOWN.test(detail)) {
+    return { title: "⚠️ El servicio del modelo de IA no respondió, así que no se generó una respuesta. Inténtalo de nuevo o elige otro modelo.", detail };
+  }
+  if (error?.status === 503) {
+    return { title: "⚠️ Un servicio del servidor no respondió y la consulta no se pudo completar. Inténtalo de nuevo en un momento.", detail };
+  }
+  return { title: "⚠️ No se pudo procesar la consulta.", detail };
+}

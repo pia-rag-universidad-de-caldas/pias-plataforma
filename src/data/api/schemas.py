@@ -221,6 +221,27 @@ class ImageHit:
     sha256s: list[str]  # the JSON of the PIAA of those courses
 
 
+@dataclass(frozen=True)
+class DocumentOutline:
+    """A chunked document and its outline (feature 065): the last title of each section, in order."""
+
+    sha256: str
+    name: str | None
+    activity_code: str | None
+    origin: str | None
+    code: str | None
+    headings: list[str]
+
+
+@dataclass(frozen=True)
+class OutlinePage:
+    """GET /documents/outlines (feature 065): a page of the chunked documents, ordered by sha256."""
+
+    total: int
+    pages: int
+    documents: list[DocumentOutline]
+
+
 # Selections of documents (feature 062): which documents the pipeline hands to chunking and embeddings.
 
 

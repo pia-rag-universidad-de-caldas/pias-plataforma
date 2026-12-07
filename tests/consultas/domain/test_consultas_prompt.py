@@ -2,7 +2,7 @@
 
 import pytest
 
-from consultas.config import PROMPT, TITLE_LENGTH
+from consultas.config import MISSING_FIELD, PROMPT, TITLE_LENGTH
 from consultas.domain import config_problems, context, fill, title, usable
 from consultas.models import ConsultasConfig, Source
 
@@ -31,3 +31,7 @@ def test_a_wrong_stored_configuration_gives_the_default(config: ConsultasConfig)
 
 def test_a_long_question_is_cut_for_the_title() -> None:
     assert len(title("palabra " * 50)) == TITLE_LENGTH and title("  ¿Qué\n es?  ") == "¿Qué es?"
+
+
+def test_the_default_prompt_asks_for_markdown_and_the_missing_data_sentence() -> None:
+    assert MISSING_FIELD in PROMPT and "Markdown" in PROMPT and "emoji" in PROMPT

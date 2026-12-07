@@ -7,7 +7,7 @@ from fastapi import Depends, Request
 
 from consultas.adapters import HttpModules
 from consultas.config import DATA_PATH, EMBEDDINGS_PATH, IMAGENES_PATH, LLM_PATH, PARSING_PATH
-from consultas.domain import Asker, Comparer, ImageSearcher
+from consultas.domain import Asker, Comparer, ImageSearcher, SimilarFinder
 from consultas.models import ChatStore, ComparisonStore, ConfigStore
 
 
@@ -61,6 +61,10 @@ def _searcher(modules: Annotated[HttpModules, Depends(_modules)]) -> ImageSearch
     return ImageSearcher(_asker(modules), modules.images, modules.finder)
 
 
+def _similar(modules: Annotated[HttpModules, Depends(_modules)]) -> SimilarFinder:
+    return SimilarFinder(modules.previewer, modules.vectors, modules.retriever, modules.outlines)
+
+
 def _comparisons(modules: Annotated[HttpModules, Depends(_modules)]) -> ComparisonStore:
     return modules.comparisons
 
@@ -81,4 +85,5 @@ Config = Annotated[ConfigStore, Depends(_config)]
 Comparing = Annotated[Comparer, Depends(_comparer)]
 Searching = Annotated[ImageSearcher, Depends(_searcher)]
 Comparisons = Annotated[ComparisonStore, Depends(_comparisons)]
+Similar = Annotated[SimilarFinder, Depends(_similar)]
 Modules = Annotated[HttpModules, Depends(_modules)]

@@ -75,6 +75,9 @@ RESOURCES: dict[tuple[str, str], Text] = {
     ),
     ("consultas", "search"): Text("búsqueda", "Los fragmentos más parecidos a una pregunta, sin LLM."),
     ("consultas", "ask"): Text("preguntar", "Una pregunta respondida por el LLM con los fragmentos como fuentes."),
+    ("consultas", "similar"): Text(
+        "documentos parecidos", "Los PIAA más parecidos a un documento o a la foto de uno, por contenido y estructura."
+    ),
     ("consultas", "chats"): Text("chats", "Las conversaciones guardadas, con sus preguntas y fuentes."),
     ("consultas", "targets"): Text("destinos", "Dónde se puede preguntar: lo oficial por modelo y los experimentos."),
     ("consultas", "compare"): Text("comparar", "Una pregunta a hasta 4 paneles, cada uno con su destino y su LLM."),
@@ -234,6 +237,11 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "sha256s, pages (con per_page) o sample (con seed se repite); filtros del RAW (tipo, año, mes, semana) con "
         "all, pages o sample. exclude_experiment quita los que ese experimento de chunking ya tiene.",
     ),
+    ("data", "GET", "/documents/outlines"): Text(
+        "títulos por documento",
+        "Cada documento chunkeado con su curso, su archivo, su PIAA y el último título de cada sección, en orden. Es "
+        "lo que usa consultas para comparar la estructura de un documento subido (065).",
+    ),
     ("data", "GET", "/documents/periods"): Text(
         "años, meses y semanas",
         "Los años, meses y semanas (del RAW) de los JSON parseados o chunkeados, con cuántos documentos tiene cada "
@@ -364,6 +372,12 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "Qué dicen los documentos oficiales de lo que muestra la imagen, citando sus fuentes y guardando la pregunta "
         "en su chat. direct: busca en los PIAA de las materias de las imágenes del corpus más parecidas; bridge: un "
         "modelo de visión de llm la describe y esa descripción busca.",
+    ),
+    ("consultas", "POST", "/similar"): Text(
+        "documentos parecidos",
+        "Los documentos oficiales más parecidos a file (JSON: {name, content en base64, mime}): un pdf, docx o doc, o "
+        "la foto o el escaneo de uno (una imagen que no es de un documento se rechaza). Puntaje de contenido, de "
+        "estructura (sus títulos) y combinado; no guarda nada. Se abre en la web.",
     ),
     ("consultas", "GET", "/targets"): Text(
         "ver destinos",

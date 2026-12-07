@@ -55,6 +55,22 @@ def with_scanned_page(content: bytes, text: str) -> bytes:
     return out.getvalue()
 
 
+def photo(text: str) -> bytes:
+    """A PNG of a page with `text` on it: what a phone or a scanner gives (feature 065)."""
+    image = pytest.importorskip("PIL.Image")
+    draw = pytest.importorskip("PIL.ImageDraw")
+    fonts = pytest.importorskip("PIL.ImageFont")
+    picture = image.new("RGB", (1275, 1650), "white")
+    try:
+        font = fonts.truetype("DejaVuSans.ttf", 44)
+    except OSError:
+        font = fonts.load_default(size=44)
+    draw.Draw(picture).text((120, 200), text, fill="black", font=font)
+    out = io.BytesIO()
+    picture.save(out, format="PNG")
+    return out.getvalue()
+
+
 @pytest.fixture(scope="module")
 def parser() -> DoclingParser:
     pytest.importorskip("docling")
@@ -161,3 +177,12 @@ def test_of_a_pdf_only_the_first_pages_are_previewed(parser: DoclingParser, layo
     found = preview("a.pdf", output.document, output.coverage, 2)
     assert (found.pages, found.truncated) == (3, True)
     assert "Primera pagina" in found.text and "Segunda pagina" in found.text and "Tercera" not in found.text
+
+
+@pytest.mark.docling
+def test_a_picture_of_a_page_is_previewed_with_ocr(parser: DoclingParser, layout_models: None) -> None:
+    if not parser.ocr_available():
+        pytest.skip("the OCR engine isn't installed (uv sync --extra parse)")
+    found = parser.preview("foto.png", photo("Contenido programatico del curso"), 30)
+    assert found.coverage.total == 1 and found.ocr_pages == [1]
+    assert "programatico" in " ".join(text for _, text in texts(found.document)).lower()

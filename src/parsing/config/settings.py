@@ -15,3 +15,15 @@ PREVIEW_TYPES = {  # extension → the MIME type that says it
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "doc": "application/msword",
 }
+# Pictures of documents (feature 065): a photo or a scan of a page, read with OCR. Only a preview reads them: the runs
+# still parse the corpus (pdf, docx, doc).
+IMAGE_PREVIEW_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "tiff": "image/tiff",
+    "tif": "image/tiff",
+    "bmp": "image/bmp",
+}
+PREVIEW_TYPES.update(IMAGE_PREVIEW_TYPES)

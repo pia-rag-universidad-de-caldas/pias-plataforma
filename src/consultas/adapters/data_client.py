@@ -2,6 +2,7 @@
 
     POST   {data}/vectors/search {index, vector, k, experiment?, sha256s?}   (the closest chunks; 404: no index yet)
     POST   {data}/documents/search {text, k}                      (the documents of the courses a text names, 057)
+    GET    {data}/documents/outlines?page&per_page                (the titles of every chunked document, 065)
     GET    {data}/progress/embeddings?property=&per_page=1        (official documents with a model's vectors, 060)
     POST   {data}/images/search {index, vector, k, sha256s?}      (the closest pictures; 404: no index yet, 064)
     POST   {data}/images/by-documents {sha256s, k}                (the pictures of the courses of some documents, 064)
@@ -18,12 +19,13 @@ from collections.abc import Iterator, Mapping, Sequence
 import httpx
 
 from common.http import BaseHttpClient, ErrorPolicy, Json, QueryParams, paginate, segment
-from consultas.config import LIST_PAGE
+from consultas.config import LIST_PAGE, OUTLINE_PAGE
 from consultas.models import (
     ChunkingExperiment,
     CourseMatch,
     Coverage,
     DataDown,
+    DocumentOutline,
     GraphBatch,
     GraphLabel,
     ImageHit,
@@ -90,6 +92,23 @@ class DataClient(BaseHttpClient):
         if not isinstance(found, list):
             raise DataDown(f"it answered a search that isn't a list: {str(found)[:300]}")
         return [to.source(row, DataDown) for row in found]
+
+    def outlines(self) -> list[DocumentOutline]:
+        """GET /documents/outlines (feature 065), every page; [] from a data without that route (before 065)."""
+        found: list[DocumentOutline] = []
+        page = 1
+        while True:
+            response = self._request("GET", "/documents/outlines", params=(("page", page), ("per_page", OUTLINE_PAGE)))
+            if response is None:
+                return found
+            body = self._json(response)
+            if not isinstance(body, dict) or not isinstance(body.get("documents"), list):
+                raise DataDown(f"it answered outlines that aren't a page: {str(body)[:300]}")
+            found += [to.outline(row, DataDown) for row in body["documents"]]
+            pages = body.get("pages")
+            if not isinstance(pages, int) or page >= pages:
+                return found
+            page += 1
 
     def courses(self, text: str, k: int) -> list[CourseMatch]:
         """POST /documents/search (feature 057); [] from a data without that route (before 057)."""

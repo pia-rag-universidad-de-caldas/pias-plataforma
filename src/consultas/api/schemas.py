@@ -15,6 +15,7 @@ from consultas.config import (
     MAX_PANELS,
     MAX_PROMPT,
     MAX_QUESTION,
+    MAX_SIMILAR_K,
 )
 from consultas.models import (
     AttachmentUse,
@@ -24,6 +25,7 @@ from consultas.models import (
     ImageStrategy,
     PanelAnswer,
     PanelStatus,
+    SimilarOrder,
     Source,
 )
 
@@ -276,3 +278,15 @@ class ImageAnswerView:
     description: str | None  # bridge: what the vision model saw in the image
     attachments: list[AttachmentUse] = field(default_factory=list)  # bridge: the image, as the attachment it was
     courses: list[CourseMatch] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class NewSimilar:
+    """Body of POST /similar (feature 065): a document (pdf, docx, doc) or the picture of one (png, jpg, jpeg, webp,
+    tiff, bmp), in base64, against the official documents. Nothing is stored."""
+
+    __pydantic_config__ = STRICT
+
+    file: AttachmentBody
+    k: Annotated[int, Field(ge=1, le=MAX_SIMILAR_K)] | None = None  # None: 10
+    order: SimilarOrder = SimilarOrder.COMBINED

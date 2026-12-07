@@ -4,7 +4,7 @@ import base64
 import binascii
 
 from consultas.api.schemas import AgainstBody, AttachmentBody, LlmBody
-from consultas.config import DOCUMENT_TYPES, IMAGE_TYPES
+from consultas.config import DOCUMENT_TYPES, IMAGE_TYPES, SIMILAR_IMAGE_TYPES
 from consultas.models import Against, Attachment, InvalidQuestion, LlmOptions
 
 
@@ -23,7 +23,7 @@ def against(body: AgainstBody | None) -> Against | None:
 
 def _mime(name: str) -> str:
     extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    return {**DOCUMENT_TYPES, **IMAGE_TYPES}.get(extension, "application/octet-stream")
+    return {**DOCUMENT_TYPES, **IMAGE_TYPES, **SIMILAR_IMAGE_TYPES}.get(extension, "application/octet-stream")
 
 
 def attachments(bodies: list[AttachmentBody]) -> tuple[Attachment, ...]:
@@ -40,3 +40,8 @@ def attachments(bodies: list[AttachmentBody]) -> tuple[Attachment, ...]:
 
 def llm_options(body: LlmBody | None) -> LlmOptions:
     return LlmOptions() if body is None else LlmOptions(body.model, body.temperature, body.num_ctx, body.max_tokens)
+
+
+def attachment(body: AttachmentBody) -> Attachment:
+    """One file decoded (feature 065); 422 if it isn't base64."""
+    return attachments([body])[0]

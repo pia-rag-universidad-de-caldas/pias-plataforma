@@ -1,9 +1,10 @@
 // Pantalla de chat (052): conversaciones de /consultas, preguntar con adjuntos y cada respuesta con sus fuentes.
+// 066: el selector «Modelo de IA» elige el LLM de cada consulta; un fallo del servicio se ve distinto de «sin información».
 
 import { answerBody, fromAnswer as answerTurn } from "./answer.js";
 import { h, replace } from "./dom.js";
 import { attachmentProblems, toAttachment } from "./files.js";
-import { dateTime } from "./format.js";
+import { dateTime, failureText, modelChoices } from "./format.js";
 
 /** Una pregunta y su respuesta. `turn`: {question, attachments (nombres), answer, sources, found, model, seconds,
  * courses, uses (lo que buscó cada adjunto), created}. */
@@ -50,6 +51,20 @@ export function createChat(root, api, { onError }) {
   const chips = h("div", { class: "chips" });
   const send = h("button", { type: "submit", class: "primary" }, "Preguntar");
   const title = h("h2", {}, "Chat nuevo");
+  const model = h("select", { id: "chat-model", name: "model", title: "El modelo de lenguaje que responde la siguiente consulta" });
+  const picker = h("label", { class: "model-picker", for: "chat-model" }, h("span", {}, "Modelo de IA"), model);
+
+  /** Los modelos de llm, con el activo seleccionado; si no se pueden leer, decide el servidor (sin `llm.model`). */
+  async function loadModels() {
+    const [models, config] = await Promise.allSettled([api.llmModels(), api.llmConfig()]);
+    const choices = modelChoices(models.value, config.value);
+    replace(
+      model,
+      choices.options.length ? choices.options.map((name) => h("option", { value: name, selected: name === choices.selected }, name)) : h("option", { value: "" }, "Modelo activo del servidor"),
+    );
+    model.value = choices.selected;
+    model.title = models.status === "rejected" ? `No se pudieron leer los modelos: ${models.reason.message}` : "El modelo de lenguaje que responde la siguiente consulta";
+  }
 
   function showFiles() {
     const problems = attachmentProblems(pending);
@@ -138,7 +153,7 @@ export function createChat(root, api, { onError }) {
     messages.scrollTop = messages.scrollHeight;
     try {
       const attachments = await Promise.all(pending.map(toAttachment));
-      const answer = await api.ask({ question: text, chat: current, attachments });
+      const answer = await api.ask({ question: text, chat: current, attachments, llm: model.value ? { model: model.value } : undefined });
       waiting.replaceWith(turnView(fromAnswer(text, names, answer)));
       if (!current) replace(title, text.slice(0, 80) || "Chat");
       current = answer.chat;
@@ -147,7 +162,8 @@ export function createChat(root, api, { onError }) {
       showFiles();
       loadChats();
     } catch (error) {
-      waiting.querySelector(".answer").replaceWith(h("div", { class: "bubble answer error" }, error.message));
+      const failure = failureText(error);
+      waiting.querySelector(".answer").replaceWith(h("div", { class: "bubble answer error", role: "alert" }, h("p", {}, failure.title), h("p", { class: "small muted" }, failure.detail)));
     } finally {
       send.disabled = attachmentProblems(pending).length > 0;
       messages.scrollTop = messages.scrollHeight;
@@ -177,7 +193,7 @@ export function createChat(root, api, { onError }) {
       h(
         "form",
         { class: "ask", onsubmit: ask },
-        question,
+        h("div", { class: "ask-input" }, question, picker),
         chips,
         h(
           "div",
@@ -191,5 +207,6 @@ export function createChat(root, api, { onError }) {
     ),
   );
   newChat();
+  loadModels();
   return { refresh: loadChats };
 }

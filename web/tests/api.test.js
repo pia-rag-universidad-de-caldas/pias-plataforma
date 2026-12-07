@@ -19,14 +19,20 @@ function fakeFetch(status = 200, body = {}) {
   return { send, calls };
 }
 
-test("ask posts the question as JSON to consultas", async () => {
+test("ask defaults to 50 sources and posts the question as JSON to consultas", async () => {
   const fake = fakeFetch(200, { answer: "sí" });
   await createApi({ base: "http://h", fetch: fake.send }).ask({ question: "¿qué?", chat: null, attachments: [] });
   assert.deepEqual([fake.calls[0].url, fake.calls[0].method, JSON.parse(fake.calls[0].body)], [
     "http://h/consultas/ask",
     "POST",
-    { question: "¿qué?" },
+    { question: "¿qué?", k: 50 },
   ]);
+});
+
+test("ask preserves an explicit source count", async () => {
+  const fake = fakeFetch(200, { answer: "sí" });
+  await createApi({ fetch: fake.send }).ask({ question: "¿qué?", k: 12 });
+  assert.deepEqual(JSON.parse(fake.calls[0].body), { question: "¿qué?", k: 12 });
 });
 
 test("without a token there is no Authorization header", async () => {
@@ -87,7 +93,7 @@ test("errorMessage joins pydantic's list", () => {
 });
 
 test("errorMessage points to the token on a 401", () => {
-  assert.match(errorMessage(401, { detail: "missing token" }), /token en Ajustes/);
+  assert.match(errorMessage(401, { detail: "missing token" }), /token en web\/config\.js/);
 });
 
 test("socketUrl follows the page without apiBase", () => {
@@ -205,4 +211,36 @@ test("selectDocuments asks data without the empty keys", async () => {
 test("a 422 of the pipeline keeps its detail in the message", async () => {
   const fake = fakeFetch(422, { detail: "files: `month` only goes with `year`" });
   await assert.rejects(createApi({ fetch: fake.send }).startRun({}), (e) => e.status === 422 && e.message === "Error 422: files: `month` only goes with `year`");
+});
+
+test("similar documents post the file to consultas", async () => {
+  const fake = fakeFetch(200, { documents: [] });
+  const body = { file: { name: "a.pdf", mime: "application/pdf", content: "eA==" }, k: 5 };
+  await createApi({ base: "http://h", fetch: fake.send }).similar(body);
+  assert.deepEqual([fake.calls[0].url, fake.calls[0].method, JSON.parse(fake.calls[0].body)], ["http://h/consultas/similar", "POST", body]);
+});
+
+test("llmConfig reads llm's active configuration (066)", async () => {
+  const fake = fakeFetch(200, { model: "qwen3:8b" });
+  assert.equal((await createApi({ fetch: fake.send }).llmConfig()).model, "qwen3:8b");
+  assert.equal(fake.calls[0].url, "/llm/config");
+});
+
+test("ask sends the chosen model as llm.model (066)", async () => {
+  const fake = fakeFetch(200, { answer: "sí" });
+  await createApi({ fetch: fake.send }).ask({ question: "¿qué?", llm: { model: "gemma3:4b" } });
+  assert.deepEqual(JSON.parse(fake.calls[0].body), { question: "¿qué?", llm: { model: "gemma3:4b" }, k: 50 });
+});
+
+test("ask without a chosen model leaves llm out (066)", async () => {
+  const fake = fakeFetch(200, { answer: "sí" });
+  await createApi({ fetch: fake.send }).ask({ question: "¿qué?", llm: undefined });
+  assert.equal("llm" in JSON.parse(fake.calls[0].body), false);
+});
+
+test("a request without an answer is an ApiError with status 0 (066: told apart from no results)", async () => {
+  const send = async () => {
+    throw new TypeError("Failed to fetch");
+  };
+  await assert.rejects(createApi({ fetch: send }).ask({ question: "a" }), (error) => error instanceof ApiError && error.status === 0);
 });

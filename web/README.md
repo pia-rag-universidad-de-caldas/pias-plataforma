@@ -1,4 +1,4 @@
-# Front web (feature 052)
+# Front web «PIAA's RAG» (feature 052)
 
 Chat con los PIAA (RAG con fuentes y adjuntos), comparador de hasta 4 LLMs (061) con el pipeline de experimentos al
 lado (063) y carga de documentos con su avance. HTML + CSS + JavaScript modular,
@@ -17,10 +17,23 @@ con su token).
 
 ## Pantallas
 
-- **Chat** (`#chat`): chats (`GET/DELETE /consultas/chats`), preguntar (`POST /consultas/ask`) con adjuntos (pdf, docx,
-  doc, png, jpg, webp; hasta 4 y 20 MiB, en base64), cada respuesta con citas `[n]` enlazadas a sus fuentes (documento,
-  PIAA, curso, páginas, puntaje, fragmento), los cursos que nombró la pregunta (057), lo que buscó cada adjunto, el
-  modelo y los tiempos.
+- **Chat** (`#chat`): chats (`GET/DELETE /consultas/chats`), preguntar (`POST /consultas/ask`) buscando hasta 50 fuentes
+  (`k=50`; la respuesta puede citar menos si no superan el puntaje mínimo), con adjuntos (pdf, docx, doc, png, jpg,
+  webp; hasta 4 y 20 MiB, en base64), cada respuesta con citas `[n]` enlazadas a sus fuentes (documento, PIAA, curso,
+  páginas, puntaje, fragmento), los cursos que nombró la pregunta (057), lo que buscó cada adjunto, el modelo y los
+  tiempos. Desde la 066:
+  - La respuesta se dibuja como Markdown (`src/markdown.js`: títulos, listas anidadas, negrita, cursiva, código,
+    citas en bloque), sin `innerHTML`.
+  - Las fuentes de cada respuesta van plegadas tras su botón «Ver todas las fuentes (N)» ⇄ «Ocultar fuentes (N)»;
+    una cita `[n]` abre las de su respuesta.
+  - «Modelo de IA», junto al campo de la pregunta: los modelos admitidos e instalados (`GET /llm/models`) con el
+    activo (`GET /llm/config`) seleccionado; la consulta lo envía como `llm.model`.
+  - Un fallo de conexión o de un servicio (503, p. ej. `llm`) sale como error, distinto de «No hay información
+    disponible sobre los PIA que consultaste».
+- **Documentos parecidos** (`#parecidos`, 065): subir un documento (pdf, docx, doc) o la foto o el escaneo de uno
+  (png, jpg, webp, tiff, bmp) a `POST /consultas/similar`; los PIAA más parecidos con sus barras de contenido,
+  estructura y combinado, los títulos en común y los fragmentos que más se parecen (`src/similar.js`, puro, y
+  `src/similar-view.js`). Una imagen que no es de un documento vuelve con 422 y se dice por qué. No guarda nada.
 - **Comparar LLMs** (`#comparar`, 061): de 1 a 4 paneles (agregar, quitar, duplicar; etiqueta editable, «Panel N» por
   defecto), cada uno con su **modelo LLM** (los admitidos y descargados de `GET /llm/models`; se pueden repetir),
   temperatura y `k` opcionales, **dónde busca** («Oficial» o un experimento de chunking) y **con qué embeddings** (para
@@ -64,12 +77,12 @@ con su token).
 - **Carga de documentos** (`#carga`): código PIAA + archivos → `POST /ingesta/uploads`, resultado por archivo;
   «Procesar lo nuevo» → `POST /pipeline/runs {"template": "produccion", "scope": "new"}` y sus etapas
   (`GET /pipeline/runs/{id}`), los procesos del servidor en vivo y lo subido (`GET /ingesta/uploads`).
-- Arriba: estado del servidor (`GET /health`) y «Ajustes».
+- Arriba: el nombre, las pestañas y el estado del servidor (`GET /health`).
 
 ## Configuración
 
-`config.js`: `apiBase` (vacío = el mismo origen) y `token` (vacío = sin cabecera). «Ajustes» los cambia y los guarda
-en este navegador. Con token, cada petición lleva `Authorization: Bearer <token>` (051).
+`config.js`: `apiBase` (vacío = el mismo origen) y `token` (vacío = sin cabecera). No hay diálogo de «Ajustes» (066):
+se cambian editando ese archivo. Con token, cada petición lleva `Authorization: Bearer <token>` (051).
 
 Servirlo aparte (otro origen, p. ej. `python -m http.server` en `web/`) necesita CORS en el servidor, que hoy no tiene;
 y `/processes/ws` rechaza otro origen, así que el avance cae a sondeo de `GET /processes`.
@@ -80,7 +93,7 @@ y `/processes/ws` rechaza otro origen, así que el avance cae a sondeo de `GET /
 cd web && node --test tests/*.test.js     # o: npm test (sin instalar nada)
 ```
 
-Cubren el cliente HTTP (`src/api.js`, con un `fetch` falso) y la lógica pura (`format.js`, `files.js`, `settings.js`,
+Cubren el cliente HTTP (`src/api.js`, con un `fetch` falso) y la lógica pura (`format.js`, `markdown.js`, `files.js`, `settings.js`,
 `progress.js`, `panels.js` —los paneles del comparador: límites 1–4, validar, el cuerpo de `/compare`, agrupar los
 destinos, recordarlos, poner un destino (063)—, `experiment-form.js` —063: el borrador, la tabla de reglas de `files`
 probada con los ejemplos de la 062, el cuerpo de `POST /pipeline/runs`, presupuestos, resumen, leer la simulación y

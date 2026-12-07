@@ -12,6 +12,8 @@
                                                       # or to an image (--image), or asked with one (--image --ask);
                                                       # --strategy direct|bridge
     uv run prueba-chunking evaluate-images casos.json # Recall@k and MRR of both strategies over a file of cases
+    uv run prueba-chunking similar plan.pdf           # feature 065: the official documents most similar to a document
+                                                      # or a photo of one (--k, --order, --url)
     uv run prueba-chunking migrate-vectors            # once (feature 055): the vectors to their per-model shape
                                                       # (--simulate only counts)
     uv run prueba-chunking migrate-experiments        # once (feature 055 part b): the chunking experiments to their
@@ -40,7 +42,7 @@ from ingesta.api import ApiSettings
 from ingesta.config import API_HOST, API_PORT, BASE, INGEST, MEMORY_NAME, sqlite_url
 from llm.config import OLLAMA_URL, OLLAMA_URL_VARIABLE
 
-from . import ask, evaluate_images, images, migrate
+from . import ask, evaluate_images, images, migrate, similar
 from .app import DATA, MODULE_PREFIXES
 from .console import ConsoleSettings, run_console
 from .console.settings import GPU, GPUS
@@ -53,7 +55,18 @@ type Subcommands = argparse._SubParsersAction[argparse.ArgumentParser]
 
 DB_HELP = "URL of the memory database (sqlite:///path, postgresql+psycopg://...); replaces --memory"
 COMMANDS = frozenset(
-    {"console", "serve", "ask", "images", "evaluate-images", "migrate-vectors", "migrate-experiments", "-h", "--help"}
+    {
+        "console",
+        "serve",
+        "ask",
+        "images",
+        "evaluate-images",
+        "similar",
+        "migrate-vectors",
+        "migrate-experiments",
+        "-h",
+        "--help",
+    }
 )
 INGESTA_OPTIONS = ("base", "ingest", "memory", "db", "images")  # serve options the console passes on to its server
 GPU_VARIABLE = "OLLAMA_GPU"
@@ -222,6 +235,7 @@ def create_parser() -> argparse.ArgumentParser:
     ask.add_parser(sub, ServerSettings.url_for(API_HOST, API_PORT))
     images.add_parser(sub, ServerSettings.url_for(API_HOST, API_PORT))
     evaluate_images.add_parser(sub, ServerSettings.url_for(API_HOST, API_PORT))
+    similar.add_parser(sub, ServerSettings.url_for(API_HOST, API_PORT))
     migrate.add_parser(sub)
     return parser
 

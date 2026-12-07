@@ -19,7 +19,8 @@ class HttpModules:
     """.vectors (embeddings), .retriever (data's search), .generator and .vision (llm), .chats and .config (data),
     .previewer (parsing: the attached documents); feature 060: .catalog (embeddings' models and experiments),
     .progress (data: the documents with each model's vectors), .chunking (data: the EXPERIMENTO nodes),
-    .comparisons (data); feature 064: .images (imagenes: texts and images as vectors), .finder (data: the pictures)."""
+    .comparisons (data); feature 064: .images (imagenes: texts and images as vectors), .finder (data: the pictures);
+    feature 065: .outlines (data: the titles of every document)."""
 
     def __init__(
         self,
@@ -47,6 +48,7 @@ class HttpModules:
         self.comparisons = GraphComparisonStore(data)
         self.images = ImagenesClient(self._client, imagenes_path)
         self.finder = data
+        self.outlines = data
 
     def close(self) -> None:
         self._client.close()

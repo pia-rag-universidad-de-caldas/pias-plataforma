@@ -4,6 +4,7 @@ from common.config import DATA_PATH, HTTP_TIMEOUT, MAX_PER_PAGE, PARSING_PATH, P
 
 from .docling import PARSING, PARSING_VERSION, ParsingConfig
 from .settings import (
+    IMAGE_PREVIEW_TYPES,
     MAX_WAITING,
     PREVIEW_MAX_BYTES,
     PREVIEW_MAX_PAGES,
@@ -17,6 +18,7 @@ from .settings import (
 __all__ = [
     "DATA_PATH",
     "HTTP_TIMEOUT",
+    "IMAGE_PREVIEW_TYPES",
     "MAX_PER_PAGE",
     "MAX_WAITING",
     "PARSING",

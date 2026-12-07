@@ -48,6 +48,9 @@ Cómo está armado: [docs/arquitectura.md](docs/arquitectura.md).
 
 Si no tienes uv: `curl -LsSf https://astral.sh/uv/install.sh | sh` (Linux y macOS) y abre una terminal nueva.
 
+**En Windows** el proyecto corre dentro de Ubuntu (WSL): sigue [docs/guia-windows.md](docs/guia-windows.md), que lo
+lleva de cero a la consola funcionando.
+
 ## Instalación paso a paso
 
 1. **Clona el repositorio** y entra en la carpeta:
@@ -370,6 +373,7 @@ el contrato del laboratorio ([053](spec/features/053-contrato-laboratorio/spec.m
 
 | Documento | Para qué |
 |---|---|
+| [`docs/guia-windows.md`](docs/guia-windows.md) | ejecutar el proyecto en Windows desde cero (WSL, Docker, GPU, respaldo de Neo4j) |
 | [`docs/arquitectura.md`](docs/arquitectura.md) | cómo está armado el proyecto: el flujo, los módulos y sus extras, las capas, qué puede importar quién, el servidor, la consola y el pipeline |
 | [`docs/api.md`](docs/api.md) | el servidor único, las rutas de cada módulo, los errores, cómo se hablan los módulos y cómo agregar y probar una ruta |
 | [`docs/guia-nuevo-modulo.md`](docs/guia-nuevo-modulo.md) | crear un módulo nuevo en `src/`: carpetas, app, reglas de imports, servidor, consola, tests |

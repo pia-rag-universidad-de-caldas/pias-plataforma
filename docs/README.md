@@ -2,6 +2,7 @@
 
 | Documento | Para qué |
 |---|---|
+| [guia-windows.md](guia-windows.md) | ejecutar el proyecto en Windows desde cero: WSL y Ubuntu, Docker, la GPU de Ollama, uv, el respaldo de Neo4j del equipo, la consola, y los problemas frecuentes |
 | [arquitectura.md](arquitectura.md) | cómo está armado el proyecto: el flujo ingesta → parseo → chunking → embeddings y el de una pregunta (consultas → embeddings → data → llm), los módulos de trabajo y los consumidores, sus extras, las capas, qué puede importar quién, el servidor, la consola con Docker Compose (Neo4j + Ollama), el pipeline y lo planificado |
 | [api.md](api.md) | el servidor único, las rutas de cada módulo (también `/llm` y `/consultas`), los errores, los trabajos en segundo plano, cómo se hablan los módulos y cómo agregar y probar una ruta |
 | [guia-nuevo-modulo.md](guia-nuevo-modulo.md) | paso a paso para crear un módulo nuevo en `src/`: carpetas, app, reglas de imports, servidor, consola, tests |

@@ -188,6 +188,32 @@ class DocumentOutline:
 
 
 @dataclass(frozen=True)
+class TextChunk:
+    id: str
+    text: str
+    pages: list[int]
+
+
+@dataclass(frozen=True)
+class TextSection:
+    headings: list[str]
+    chunks: list[TextChunk]
+
+
+@dataclass(frozen=True)
+class DocumentText:
+    """GET /documents/{sha256}/text (feature 065): a chunked document to read, its sections and chunks in order."""
+
+    sha256: str
+    name: str | None
+    activity_code: str | None
+    origin: str | None
+    code: str | None
+    type: str | None  # of its file (pdf, docx, doc): a pdf can be shown as it is, from ingesta
+    sections: list[TextSection]
+
+
+@dataclass(frozen=True)
 class OutlinePage:
     """GET /documents/outlines (feature 065): a page of the chunked documents, ordered by sha256."""
 

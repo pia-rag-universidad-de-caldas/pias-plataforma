@@ -77,6 +77,7 @@ from .results import (
     Targets,
 )
 from .similar import (
+    AttachmentSimilar,
     ChunkMatch,
     DocumentOutline,
     SimilarDocument,
@@ -104,6 +105,7 @@ __all__ = [
     "Answer",
     "Attachment",
     "AttachmentKind",
+    "AttachmentSimilar",
     "AttachmentUse",
     "ChatDetail",
     "ChatProperties",

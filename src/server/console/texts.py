@@ -228,6 +228,11 @@ ACTIONS: dict[tuple[str, str, str], Text] = {
         "Cada documento chunkeado con su curso, su archivo, su PIAA y el último título de cada sección, en orden. Es "
         "lo que usa consultas para comparar la estructura de un documento subido (065).",
     ),
+    ("data", "GET", "/documents/{sha256}/text"): Text(
+        "leer un documento",
+        "Un documento chunkeado para leerlo: su curso, su archivo, su PIAA y sus secciones con el texto de sus "
+        "fragmentos, en orden. Lo muestra el visor del chat web junto al documento adjunto (065).",
+    ),
     ("data", "GET", "/documents/periods"): Text(
         "años, meses y semanas",
         "Los años, meses y semanas (del RAW) de los JSON parseados o chunkeados, con cuántos documentos tiene cada "

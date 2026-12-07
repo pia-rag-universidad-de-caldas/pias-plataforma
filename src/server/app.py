@@ -4,6 +4,7 @@ Mounting (instead of include_router) keeps each module's error handlers, {"detal
 Starlette doesn't run the lifespan of mounted apps, so the root lifespan closes the graph that data uses.
 """
 
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -12,6 +13,9 @@ from importlib.metadata import version
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.staticfiles import PathLike
+from starlette.types import Scope
 
 from chunking.api import ApiSettings as ChunkingSettings
 from chunking.api import create_app as chunking_app
@@ -62,6 +66,18 @@ CONSULTAS = CONSULTAS_PATH
 MODULE_PREFIXES = (INGESTA, DATA, PARSING, CHUNKING, EMBEDDINGS, LLM, CONSULTAS, PIPELINE)  # what the server mounts
 WEB = "/web"  # the web front (feature 052): static files, same origin as the API (no CORS, /processes/ws accepts it)
 WEB_FOLDER = project_path("web")  # in the project, outside src/: no module imports it
+
+
+class _Revalidated(StaticFiles):
+    """The web front with `Cache-Control: no-cache`: the browser asks again each time (a 304 if nothing changed), so a
+    module that changed is never left stale while another one is new (an answer.js without what chat.js expects)."""
+
+    def file_response(
+        self, full_path: PathLike, stat_result: os.stat_result, scope: Scope, status_code: int = 200
+    ) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def _ingesta_status(memory: str) -> ModuleStatus:
@@ -149,7 +165,7 @@ def create_app(settings: ServerSettings, graph: GraphAdapter | None = None) -> F
     app.mount(PIPELINE, pipeline)
     app.mount(CONSULTAS, consultas)
     # Without the folder (an installed package), /web is a 404 and nothing else changes.
-    app.mount(WEB, StaticFiles(directory=WEB_FOLDER, html=True, check_dir=False), name="web")
+    app.mount(WEB, _Revalidated(directory=WEB_FOLDER, html=True, check_dir=False), name="web")
 
     @app.get("/", include_in_schema=False)
     def front() -> RedirectResponse:

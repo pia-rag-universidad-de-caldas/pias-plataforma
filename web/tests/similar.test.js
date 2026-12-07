@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { barWidth, documentTitle, fileSummary, similarBody, similarKind, similarMime, similarProblem } from "../src/similar.js";
+import { barWidth, documentTitle, scoresLine, fileSummary, similarBody, similarKind, similarMime, similarProblem } from "../src/similar.js";
 
 test("documents and pictures of documents can be compared, other files can't", () => {
   assert.equal(similarKind("plan.PDF"), "document");
@@ -39,4 +39,12 @@ test("scores become bars and documents get a title", () => {
 test("the file summary says what was read", () => {
   const file = { kind: "imagen", pages: 1, characters: 900, headings: ["a", "b"], truncated: false };
   assert.equal(fileSummary(file), "Imagen de documento · 1 página · 900 caracteres · 2 títulos");
+});
+
+test("las cifras de un documento parecido van en porcentaje (chat, 065)", () => {
+  assert.equal(
+    scoresLine({ combined: 0.895, content: 0.85, structure: 1 }),
+    "combinado 90 % (contenido 85 % · estructura 100 %)",
+  );
+  assert.equal(scoresLine(undefined), "combinado 0 % (contenido 0 % · estructura 0 %)");
 });

@@ -4,6 +4,7 @@
 import { h, replace } from "./dom.js";
 import { bytesToBase64 } from "./files.js";
 import { pageRanges, seconds } from "./format.js";
+import { openViewer } from "./viewer-view.js";
 import { barWidth, documentTitle, fileSummary, ORDERS, SIMILAR_K, similarBody, similarMime, similarProblem } from "./similar.js";
 
 function bar(label, score) {
@@ -16,12 +17,18 @@ function bar(label, score) {
   );
 }
 
-function documentCard(document, number) {
+function documentCard(document, number, view) {
   const scores = document.scores ?? {};
   return h(
     "article",
     { class: "similar-doc" },
     h("h3", {}, `${number}. ${documentTitle(document)}`),
+    h(
+      "p",
+      { class: "view-buttons" },
+      h("button", { type: "button", class: "link small", onclick: () => view(document, false) }, "Ver documento"),
+      h("button", { type: "button", class: "link small", onclick: () => view(document, true) }, "Ver al lado del mío"),
+    ),
     h("p", { class: "small muted" }, document.origin ?? document.sha256),
     bar("Combinado", scores.combined),
     bar("Contenido", scores.content),
@@ -65,12 +72,13 @@ export function createSimilar(root, api, { onError }) {
       const content = bytesToBase64(new Uint8Array(await chosen.arrayBuffer()));
       const sent = { name: chosen.name, mime: similarMime(chosen.name, chosen.type), content };
       const answer = await api.similar(similarBody(sent, { k: k.value, order: order.value }));
+      const view = (document, beside) => openViewer(api, [beside ? { file: chosen } : null, { document }]);
       replace(
         results,
         h("p", { class: "small" }, h("strong", {}, answer.file.name), " · ", fileSummary(answer.file)),
         answer.file.headings?.length ? h("p", { class: "small muted" }, "Sus títulos: ", answer.file.headings.join(" · ")) : null,
         answer.documents.length
-          ? answer.documents.map((d, i) => documentCard(d, i + 1))
+          ? answer.documents.map((d, i) => documentCard(d, i + 1, view))
           : h("p", { class: "muted" }, "Ningún documento del corpus se parece (¿el corpus tiene vectores con el modelo activo?)."),
         h("p", { class: "small muted" }, `Modelo de embeddings: ${answer.model} · lectura ${seconds(answer.seconds.read)} · búsqueda ${seconds(answer.seconds.search)}`),
       );

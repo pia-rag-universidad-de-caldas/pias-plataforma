@@ -19,6 +19,7 @@ from consultas.models import (
     ChunkMatch,
     DocumentOutline,
     InvalidQuestion,
+    PreviewedDocument,
     SimilarDocument,
     SimilarOrder,
     SimilarScores,
@@ -83,6 +84,16 @@ def outline(headings: Sequence[str]) -> list[str]:
         plain = normalized(title)
         if plain and (not found or found[-1] != plain):
             found.append(plain)
+    return found
+
+
+def document_titles(document: PreviewedDocument) -> list[str]:
+    """The last title of each section of a document read by parsing, without the same one twice in a row (as data
+    gives the corpus's outlines)."""
+    found: list[str] = []
+    for section in document.sections:
+        if section.headings and (not found or found[-1] != section.headings[-1]):
+            found.append(section.headings[-1])
     return found
 
 

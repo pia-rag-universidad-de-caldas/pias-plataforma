@@ -1,7 +1,8 @@
 // Una respuesta de /consultas con sus citas [n] enlazadas a sus fuentes (052): la usan el chat y el comparador (061).
 
-import { h } from "./dom.js";
+import { h, replace } from "./dom.js";
 import { attachmentLine, citationParts, dateTime, seconds, sourceDetails, sourceTitle, uniqueCourses } from "./format.js";
+import { documentTitle, scoresLine } from "./similar.js";
 
 let serial = 0; // ids de las fuentes en la página: [n] enlaza a la suya
 
@@ -61,10 +62,54 @@ export function answerText(answer, count, prefix) {
 }
 
 /**
- * Lo de dentro de una respuesta: cursos, texto con citas, aviso si no encontró, lo que buscó cada adjunto, fuentes y
- * modelo/tiempos. `turn`: {answer, sources, found, model, seconds, courses, uses, created}.
+ * Los documentos oficiales más parecidos a cada adjunto (065): curso, PIAA, puntajes y títulos en común. Con
+ * `actions` (el chat): `preview(document)` da la vista previa en vivo del documento, embebida debajo de la lista (el
+ * más parecido al empezar; un clic en otro la cambia), `attached(name)` el adjunto incrustado a su izquierda, y `view(name, document, beside)` abre el visor grande, con el
+ * adjunto al lado si `hasFile(name)` (el navegador aún tiene el archivo).
  */
-export function answerBody(turn) {
+export function similarBlock(similar, { preview, attached, view, hasFile } = {}) {
+  return similar.map((found) => {
+    const mine = attached && hasFile?.(found.name) ? attached(found.name) : null; // su adjunto, a la izquierda
+    const shown = preview ? h("div", { class: `inline-preview${mine ? " two" : ""}` }) : null;
+    const items = [];
+    const show = (index) => {
+      replace(shown, mine, preview(found.documents[index]));
+      items.forEach((item, i) => item.classList.toggle("selected", i === index));
+    };
+    found.documents.forEach((document, index) => {
+      items.push(
+        h(
+          "li",
+          {},
+          preview
+            ? h("button", { type: "button", class: "link doc-name", title: "Ver aquí", onclick: () => show(index) }, documentTitle(document))
+            : h("strong", {}, documentTitle(document)),
+          h("span", { class: "muted small" }, ` · ${scoresLine(document.scores)}`),
+          view && hasFile?.(found.name)
+            ? h(
+                "span",
+                { class: "view-buttons" },
+                h("button", { type: "button", class: "link small", onclick: () => view(found.name, document, true) }, "Ver al lado del adjunto"),
+              )
+            : null,
+          document.shared_headings?.length
+            ? h("p", { class: "muted small" }, `Títulos en común: ${document.shared_headings.join(", ")}`)
+            : null,
+        ),
+      );
+    });
+    const block = h("div", { class: "similar-in-chat" }, h("h4", {}, `Documentos más parecidos a ${found.name}`), h("ol", {}, items), shown);
+    if (preview && found.documents.length) show(0);
+    return block;
+  });
+}
+
+/**
+ * Lo de dentro de una respuesta: cursos, texto con citas, aviso si no encontró, lo que buscó cada adjunto, fuentes y
+ * modelo/tiempos. `turn`: {answer, sources, found, model, seconds, courses, uses, similar, created}. `actions`: los
+ * botones del visor de `similarBlock` (065), si quien la dibuja los ofrece.
+ */
+export function answerBody(turn, actions = {}) {
   const prefix = `src-${++serial}`;
   const courses = uniqueCourses(turn.courses);
   const sources = turn.sources ?? [];
@@ -75,6 +120,7 @@ export function answerBody(turn) {
   ].filter(Boolean);
   return [
     courses.length ? h("p", { class: "courses" }, "Cursos de la pregunta: ", courses.map((c) => h("span", { class: "chip" }, c))) : null,
+    turn.similar?.length ? similarBlock(turn.similar, actions) : null,
     answerText(turn.answer, sources.length, prefix),
     turn.found === false ? h("p", { class: "muted small" }, "Ningún fragmento pasó el puntaje mínimo: no se consultó el modelo.") : null,
     turn.uses?.length ? h("ul", { class: "muted small uses" }, turn.uses.map((u) => h("li", {}, `Buscó con ${attachmentLine(u)}`))) : null,
@@ -94,5 +140,6 @@ export function fromAnswer(answer) {
     seconds: answer.seconds,
     courses: answer.courses ?? [],
     uses: answer.attachments ?? [],
+    similar: answer.similar ?? [],
   };
 }

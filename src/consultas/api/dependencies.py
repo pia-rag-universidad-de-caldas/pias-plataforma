@@ -48,6 +48,7 @@ def _asker(modules: Annotated[HttpModules, Depends(_modules)]) -> Asker:
         modules.config,
         modules.previewer,
         modules.vision,
+        modules.outlines,
     )
 
 

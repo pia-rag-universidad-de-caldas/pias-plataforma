@@ -86,6 +86,14 @@ def test_the_web_front_is_served(tmp_path: Path) -> None:
     assert "Consultas PIAA" in answer.text
 
 
+def test_the_front_is_always_revalidated_so_no_module_is_left_stale(tmp_path: Path) -> None:
+    client = server(tmp_path)
+    first = client.get("/web/src/answer.js")
+    assert first.headers["cache-control"] == "no-cache"
+    again = client.get("/web/src/answer.js", headers={"if-none-match": first.headers["etag"]})
+    assert again.status_code == 304
+
+
 def test_a_script_of_the_front_is_javascript(tmp_path: Path) -> None:
     answer = server(tmp_path).get("/web/src/api.js")
     assert "javascript" in answer.headers["content-type"]

@@ -57,6 +57,14 @@ def test_the_content_of_a_chunkable_file_says_its_type_and_name(client: TestClie
     assert 'filename="b.pdf"' in content.headers["content-disposition"]
 
 
+def test_the_content_is_shown_by_the_browser_if_asked_so(client: TestClient) -> None:
+    content = client.get("/data/content", params={"origin": CURRENT, "inline": "true"})
+    assert content.status_code == 200 and content.headers["content-disposition"].startswith("inline;")
+    assert (
+        client.get("/data/content", params={"origin": CURRENT}).headers["content-disposition"].startswith("attachment;")
+    )
+
+
 def test_a_hash_duplicate_is_not_served(client: TestClient) -> None:
     assert client.get("/data/file", params={"origin": COPY}).status_code == 404
     assert client.get("/data/content", params={"origin": COPY}).status_code == 404

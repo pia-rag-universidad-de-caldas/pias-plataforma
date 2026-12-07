@@ -58,6 +58,12 @@ export function documentTitle(document) {
   return document.code ? `${name} · PIAA ${document.code}` : name;
 }
 
+/** Las cifras de un documento parecido: "combinado 89 % (contenido 85 % · estructura 100 %)". */
+export function scoresLine(scores) {
+  const pct = (value) => `${barWidth(value)} %`;
+  return `combinado ${pct(scores?.combined)} (contenido ${pct(scores?.content)} · estructura ${pct(scores?.structure)})`;
+}
+
 /** "Documento · 1.234 caracteres · 12 títulos · leído en parte". */
 export function fileSummary(file) {
   const parts = [KINDS[file.kind] ?? file.kind, `${file.characters} caracteres`, `${(file.headings ?? []).length} títulos`];

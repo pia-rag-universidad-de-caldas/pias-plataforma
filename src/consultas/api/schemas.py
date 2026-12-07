@@ -16,7 +16,16 @@ from consultas.config import (
     MAX_QUESTION,
     MAX_SIMILAR_K,
 )
-from consultas.models import AttachmentUse, ConfigOrigin, CourseMatch, PanelAnswer, PanelStatus, SimilarOrder, Source
+from consultas.models import (
+    AttachmentSimilar,
+    AttachmentUse,
+    ConfigOrigin,
+    CourseMatch,
+    PanelAnswer,
+    PanelStatus,
+    SimilarOrder,
+    Source,
+)
 
 STRICT = ConfigDict(extra="forbid")
 type ServiceState = Literal["ok", "unavailable"]
@@ -128,6 +137,7 @@ class AnswerView:
     laboratory: bool = False
     attachments: list[AttachmentUse] = field(default_factory=list)  # what each one searched with
     courses: list[CourseMatch] = field(default_factory=list)  # the documents of the courses it named (feature 057)
+    similar: list[AttachmentSimilar] = field(default_factory=list)  # the documents most like each attachment (065)
 
 
 @dataclass(frozen=True)

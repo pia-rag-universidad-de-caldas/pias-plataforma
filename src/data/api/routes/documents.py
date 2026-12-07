@@ -1,6 +1,7 @@
 """POST /documents/search (feature 057): the chunked documents whose course matches the words of a text; POST
 /documents/select (feature 062): the documents of a universe (parsed or chunked) that follow a selection; GET
-/documents/outlines (feature 065): the titles of each chunked document, in order. Read only.
+/documents/outlines (feature 065): the titles of each chunked document, in order; GET /documents/{sha256}/text (065):
+one chunked document to read. Read only.
 
 consultas asks the first with the question, to search only the chunks of the course the question names; the pipeline
 asks the second which documents it hands to chunking and embeddings (data chooses nothing: it answers)."""
@@ -16,9 +17,12 @@ from data.api.schemas import (
     DocumentOutline,
     DocumentSearch,
     DocumentSelect,
+    DocumentText,
     FileSelection,
     OutlinePage,
     SelectedDocuments,
+    TextChunk,
+    TextSection,
     error,
 )
 from data.models import GraphRow
@@ -91,6 +95,45 @@ def outlines(documents: Documents, pagination: Paginated) -> OutlinePage:
         for row in rows
     ]
     return OutlinePage(total=total, pages=-(-total // pagination.per_page), documents=found)
+
+
+def _pages(value: object) -> list[int]:
+    return [p for p in value if isinstance(p, int)] if isinstance(value, list) else []
+
+
+def _section(value: object) -> TextSection:
+    found = value if isinstance(value, dict) else {}
+    chunks = found.get("chunks")
+    return TextSection(
+        headings=_headings(found.get("headings")),
+        chunks=[
+            TextChunk(id=str(c.get("id")), text=str(c.get("text") or ""), pages=_pages(c.get("pages")))
+            for c in (chunks if isinstance(chunks, list) else [])
+            if isinstance(c, dict)
+        ],
+    )
+
+
+@router.get(
+    "/{sha256}/text",
+    responses={404: error("the document isn't chunked (or doesn't exist)"), 503: error(NEO4J_DOWN)},
+)
+def text(documents: Documents, sha256: str) -> DocumentText:
+    """A chunked document to read (feature 065: the web chat shows it next to the attached one): its course, its
+    file, its PIAA and the type of its file, and its sections (titles) with their chunks' text and pages, in order."""
+    row = documents.text(sha256)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no chunked document has the sha256 {sha256!r}")
+    sections = row.get("sections")
+    return DocumentText(
+        sha256=str(row["sha256"]),
+        name=_text(row, "name"),
+        activity_code=_text(row, "activity_code"),
+        origin=_text(row, "origin"),
+        code=_text(row, "code"),
+        type=_text(row, "type"),
+        sections=[_section(s) for s in (sections if isinstance(sections, list) else [])],
+    )
 
 
 def _selection(files: FileSelection) -> Selection:

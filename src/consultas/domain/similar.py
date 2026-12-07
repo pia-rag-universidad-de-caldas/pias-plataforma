@@ -25,19 +25,10 @@ from consultas.models import (
 )
 
 from .attachments import pieces, spread
-from .similarity import characters, check_document, file_kind, guessed_titles, outline, ranked
+from .similarity import characters, check_document, document_titles, file_kind, guessed_titles, outline, ranked
 
 # What is embedded first to know the active model and its limit (its vector isn't used).
 _PROBE = "documento"
-
-
-def _titles(headings: list[list[str]]) -> list[str]:
-    """The last title of each section, without the same one twice in a row (as data gives the corpus's)."""
-    found: list[str] = []
-    for path in headings:
-        if path and (not found or found[-1] != path[-1]):
-            found.append(path[-1])
-    return found
 
 
 class SimilarFinder:
@@ -69,9 +60,7 @@ class SimilarFinder:
         document = self.previewer.preview(file.name, file.mime, file.content)
         read = characters(" ".join(f"{' '.join(s.headings)} {s.text}" for s in document.sections))
         check_document(kind, file.name, read)
-        titles = _titles([s.headings for s in document.sections]) or guessed_titles(
-            "\n".join(s.text for s in document.sections)
-        )
+        titles = document_titles(document) or guessed_titles("\n".join(s.text for s in document.sections))
         after_read = self.clock()
         probe = self.vectors.question(_PROBE)
         found = pieces(document.sections, probe.max_tokens)

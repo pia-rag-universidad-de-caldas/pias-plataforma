@@ -219,3 +219,25 @@ test("similar documents post the file to consultas", async () => {
   await createApi({ base: "http://h", fetch: fake.send }).similar(body);
   assert.deepEqual([fake.calls[0].url, fake.calls[0].method, JSON.parse(fake.calls[0].body)], ["http://h/consultas/similar", "POST", body]);
 });
+
+test("the viewer reads an official document from data and its file from ingesta (065)", async () => {
+  const fake = fakeFetch(200, { sections: [] });
+  const api = createApi({ base: "http://h", fetch: fake.send });
+  await api.documentText("ab/c");
+  assert.equal(fake.calls[0].url, "http://h/data/documents/ab%2Fc/text");
+  assert.equal(api.officialFileUrl("2024/x.pdf"), "http://h/ingesta/data/content?origin=2024%2Fx.pdf&inline=true");
+});
+
+test("the viewer reads an attached Word with parsing's preview, in a form", async () => {
+  const fake = fakeFetch(200, { sections: [] });
+  class Form {
+    constructor() {
+      this.parts = [];
+    }
+    append(name, value, filename) {
+      this.parts.push([name, filename ?? value]);
+    }
+  }
+  await createApi({ fetch: fake.send }).preview({ name: "plan.docx" }, Form);
+  assert.deepEqual([fake.calls[0].url, fake.calls[0].method, fake.calls[0].body.parts], ["/parsing/preview", "POST", [["file", "plan.docx"]]]);
+});

@@ -52,3 +52,22 @@ documento, por páginas de 500). Las reglas son puras, en `consultas/domain/simi
 - Leer los títulos de todo el corpus son unas 18 peticiones a data por búsqueda (~8900 documentos).
 - Solo texto y títulos: no compara cómo se ve la página.
 - El primer uso de OCR carga sus modelos: la primera imagen tarda más.
+
+## En el chat
+
+Si en el chat se adjunta un documento (o la foto de uno), la respuesta trae arriba los tres documentos
+oficiales más parecidos a cada adjunto, con los mismos puntajes de esta guía, y el modelo los conoce: puede decir cuál
+se parece más y en qué. Las fuentes citadas salen de esos documentos, no del texto de plantilla que comparten todos los
+PIAA. Para el ranking completo (hasta 50, ordenado por contenido o estructura), `#parecidos` o `prueba-chunking similar`.
+
+## Ver los documentos
+
+En el chat, el documento más parecido se ve **incrustado en la respuesta** (un clic en otro de la lista lo cambia) y
+**Ver al lado del adjunto** abre los dos lado a lado en grande;
+el chip 📎 del adjunto lo abre solo. En `#parecidos`, **Ver documento** y **Ver al lado del mío**.
+
+- El adjunto: un pdf o una imagen se ven tal cual (el navegador los tiene; no se suben otra vez). Un Word se lee con
+  `POST /parsing/preview` y se muestra su texto. Solo los de la sesión: al recargar un chat ya no están.
+- El oficial: si es pdf, su archivo original (`GET /ingesta/data/content?origin=...&inline=true`), con un botón para
+  pasar al texto; si es Word, su texto por secciones (`GET /data/documents/{sha256}/text`), con los fragmentos citados
+  en la respuesta resaltados. «Descargar» baja el original.

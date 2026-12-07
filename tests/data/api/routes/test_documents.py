@@ -111,3 +111,26 @@ def test_outlines_answer_a_page_of_documents_with_their_titles(data_client: Data
         "pages": 2,
         "documents": [{**OUTLINE, "headings": ["I. OBJETIVOS", "II. METODOLOGÍA"]}],
     }
+
+
+TEXT = {
+    "sha256": "a" * 64,
+    "name": "BIOQUÍMICA",
+    "activity_code": "G5H0170",
+    "origin": "2024/x.pdf",
+    "code": "020055",
+    "type": "pdf",
+    "sections": [
+        {"headings": ["I. OBJETIVOS"], "chunks": [{"id": "a:0", "text": "Comprender.", "pages": [1]}]},
+        {"headings": [], "chunks": []},
+    ],
+}
+
+
+def test_a_chunked_document_is_read_with_its_sections_and_chunks(data_client: DataClient) -> None:
+    answer = data_client([TEXT]).get(f"/documents/{'a' * 64}/text")
+    assert answer.status_code == 200 and answer.json() == TEXT
+
+
+def test_a_document_that_isnt_chunked_has_no_text(data_client: DataClient) -> None:
+    assert data_client([]).get("/documents/x/text").status_code == 404

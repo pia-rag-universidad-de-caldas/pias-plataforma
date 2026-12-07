@@ -30,12 +30,14 @@ from consultas.config import (
     MAX_SEARCH,
     MAX_TEXTS,
     NOT_FOUND,
+    SIMILAR_IN_CHAT,
 )
 from consultas.models import (
     Against,
     Answer,
     Attachment,
     AttachmentKind,
+    AttachmentSimilar,
     AttachmentUse,
     ChatStore,
     ChatSummary,
@@ -49,6 +51,7 @@ from consultas.models import (
     LlmOptions,
     Message,
     NotFound,
+    Outlines,
     Prepared,
     PreparedAttachment,
     PreviewedDocument,
@@ -71,6 +74,7 @@ from .attachments import budgets, check, merged, pieces, spread, vision_model
 from .courses import named, rerank, topic
 from .prompt import messages, with_attachments
 from .records import question_batch
+from .similarity import document_titles, guessed_titles, outline, ranked
 
 
 def _new_id() -> str:
@@ -88,6 +92,7 @@ class Found:
     images: tuple[str, ...] = ()  # base64 of the attached images: the final LLM sees them if it can
     models: list[LlmModel] = field(default_factory=list)  # what llm said of its models, if it was asked
     courses: list[CourseMatch] = field(default_factory=list)  # the documents the question named: only theirs searched
+    similar: list[AttachmentSimilar] = field(default_factory=list)  # the documents most like each attachment (065)
 
 
 def _b64(content: bytes) -> str:
@@ -100,6 +105,7 @@ class _Read:
 
     use: AttachmentUse
     texts: list[str]
+    titles: list[str] = field(default_factory=list)  # of a document: its titles (or those guessed from its text)
 
 
 @dataclass
@@ -111,6 +117,7 @@ class Asker:
     config: ConfigStore
     previewer: Previewer | None = None  # parsing: without it a document can't be attached
     vision: Vision | None = None  # llm's models: without it an image can't be attached
+    outlines: Outlines | None = None  # data's titles of every document: without it, no ranking of similar documents
     clock: Callable[[], float] = time.monotonic
     new_id: Callable[[], str] = _new_id
     today: Callable[[], str] = field(default=now)
@@ -196,13 +203,37 @@ class Asker:
             for item, budget in zip(read_now.items, budgets(kinds), strict=True)
         ]
         texts = [piece for r in read for piece in r.texts]
-        searches = [self.retriever.search(index, vector.vector, wanted, experiment)] if text.strip() else []
+        asked = [self.retriever.search(index, vector.vector, wanted, experiment)] if text.strip() else []
+        pieces_found: list[list[Source]] = []
         for start in range(0, len(texts), MAX_TEXTS):
             found = self.vectors.texts(texts[start : start + MAX_TEXTS], vector.model, vector.max_tokens)
-            searches += [self.retriever.search(index, v, wanted, experiment) for v in found.vectors]
+            pieces_found += [self.retriever.search(index, v, wanted, experiment) for v in found.vectors]
         sent = tuple(_b64(i.attachment.content) for i in read_now.items if i.kind is AttachmentKind.IMAGE)
         uses = [r.use for r in read]
-        return Found(vector, merged(searches, wanted), experiment, uses, sent, list(read_now.models))
+        similar = [] if laboratory else self._similar(read, pieces_found)
+        sources = merged(asked + pieces_found, wanted)
+        closest = {d.sha256 for s in similar for d in s.documents}
+        if closest and any(source.sha256 in closest for source in sources):
+            # what is cited comes from the most similar documents: the template text every PIAA shares matches any
+            # attached plan just as well, and it isn't what makes one document like another (feature 065)
+            sources = merged([[s for s in found if s.sha256 in closest] for found in asked + pieces_found], wanted)
+        return Found(vector, sources, experiment, uses, sent, list(read_now.models), similar=similar)
+
+    def _similar(self, read: Sequence[_Read], searches: Sequence[list[Source]]) -> list[AttachmentSimilar]:
+        """For each attachment, the official documents most like it by content and structure (feature 065), over
+        the searches of its own pieces; none without data's outlines."""
+        if self.outlines is None or not read:
+            return []
+        corpus = self.outlines.outlines()
+        found: list[AttachmentSimilar] = []
+        start = 0
+        for item in read:
+            own = searches[start : start + len(item.texts)]
+            start += len(item.texts)
+            documents = ranked(outline(item.titles), corpus, own, SIMILAR_IN_CHAT)
+            if documents:
+                found.append(AttachmentSimilar(item.use.name, documents))
+        return found
 
     def _models(self) -> list[LlmModel]:
         if self.vision is None:
@@ -239,7 +270,8 @@ class Asker:
         texts = spread(found, budget)
         truncated = document.truncated or len(texts) < len(found)
         use = AttachmentUse(attachment.name, attachment.mime, item.kind, len(texts), sum(map(len, texts)), truncated)
-        return _Read(use, texts)
+        titles = document_titles(document) or guessed_titles("\n".join(section.text for section in document.sections))
+        return _Read(use, texts, titles)
 
     def _sees(self, found: Found, options: LlmOptions) -> bool:
         """Whether the model that answers sees images: the one asked for, or llm's active one."""
@@ -283,7 +315,7 @@ class Asker:
         text = NOT_FOUND
         if cited:
             images = found.images if self._sees(found, question.llm) else ()
-            prompt = with_attachments(asked, found.attachments)
+            prompt = with_attachments(asked, found.attachments, found.similar)
             reply = self.generator.chat(messages(active.prompt, history, cited, prompt, images), question.llm)
             model, text = reply.model, reply.content
         answered = self.clock()
@@ -309,7 +341,16 @@ class Asker:
         if found.courses:  # the documents of the courses it named: only theirs were searched (feature 057)
             stored["documentos_curso"] = [c.sha256 for c in found.courses]
         return Response(
-            text, cited, model, bool(cited), seconds, question.laboratory, found.attachments, found.courses, stored
+            text,
+            cited,
+            model,
+            bool(cited),
+            seconds,
+            question.laboratory,
+            found.attachments,
+            found.courses,
+            stored,
+            found.similar,
         )
 
     def ask(self, question: Question) -> Answer:
@@ -330,4 +371,5 @@ class Asker:
             response.laboratory,
             response.attachments,
             response.courses,
+            response.similar,
         )

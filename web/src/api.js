@@ -1,5 +1,7 @@
 // Cliente HTTP del servidor único: lo único del front que sabe de rutas, cabeceras y formatos de error.
 
+import { officialFileUrl } from "./viewer.js";
+
 export class ApiError extends Error {
   constructor(status, message) {
     super(message);
@@ -84,6 +86,16 @@ export function createApi({ base = "", token = "", fetch: send = globalThis.fetc
     deleteComparison: (id) => request("DELETE", `/consultas/comparisons/${enc(id)}`),
     /** body: {file: {name, mime, content (base64)}, k?, order?} → los PIAA más parecidos (065). */
     similar: (body) => request("POST", "/consultas/similar", { json: body }),
+    /** Un documento oficial para leerlo: sus secciones y chunks en orden (065; 404 si no está chunkeado). */
+    documentText: (sha256) => request("GET", `/data/documents/${enc(sha256)}/text`),
+    /** La URL del archivo original de un documento oficial (ingesta), para verlo (inline) o bajarlo. */
+    officialFileUrl: (origin, inline = true) => officialFileUrl(base, origin, inline),
+    /** Leer un documento sin guardarlo (parsing, la misma lectura de los adjuntos): {name, pages, sections}. */
+    preview: (file, FormDataClass = globalThis.FormData) => {
+      const form = new FormDataClass();
+      form.append("file", file, file.name);
+      return request("POST", "/parsing/preview", { form });
+    },
     uploads: () => request("GET", "/ingesta/uploads"),
     upload: (code, files, FormDataClass = globalThis.FormData) => {
       const form = new FormDataClass();

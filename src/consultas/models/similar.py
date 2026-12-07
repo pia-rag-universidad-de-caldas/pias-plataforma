@@ -76,6 +76,14 @@ class SimilarDocument:
 
 
 @dataclass(frozen=True)
+class AttachmentSimilar:
+    """In the chat: the official documents most similar to one attached document (or picture of one)."""
+
+    name: str  # the attachment's
+    documents: list[SimilarDocument]
+
+
+@dataclass(frozen=True)
 class SimilarSeconds:
     read: float  # parsing
     search: float  # embeddings, data and the scores

@@ -11,6 +11,7 @@ from .similar import SimilarFinder
 from .similarity import (
     check_document,
     content_scores,
+    document_titles,
     file_kind,
     guessed_titles,
     normalized,
@@ -37,6 +38,7 @@ __all__ = [
     "content_scores",
     "context",
     "default_config",
+    "document_titles",
     "file_kind",
     "fill",
     "guessed_titles",

@@ -96,14 +96,21 @@ def chunkable_file(
     response_class=StreamingResponse,
     responses=_CONTENT | _NOT_CHUNKABLE | _MEMORY_DOWN,
 )
-def chunkable_content(files: Files, categories: Categories, ingest: Ingest, origin: _Origin) -> StreamingResponse:
+def chunkable_content(
+    files: Files,
+    categories: Categories,
+    ingest: Ingest,
+    origin: _Origin,
+    inline: Annotated[bool, Query(description="shown by the browser (a PDF in the web chat) instead of saved")] = False,
+) -> StreamingResponse:
     """The content of one chunkable file (its copy in ingesta/, `destino`), streamed. Content-Type is the MIME type
-    stored in the memory (application/octet-stream if unknown)."""
+    stored in the memory (application/octet-stream if unknown); `inline=true` lets the browser show it (065)."""
     record = _chunkable_record(files, categories, origin)
     size = ingest.info(record.destino).bytes  # FileError → 500 if the copy is gone
     chunks = ingest.read_chunks(record.destino)
     fallback = record.nombre.encode("ascii", "replace").decode().replace('"', "_")
-    disposition = f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(record.nombre)}"
+    shown = "inline" if inline else "attachment"
+    disposition = f"{shown}; filename=\"{fallback}\"; filename*=UTF-8''{quote(record.nombre)}"
     return StreamingResponse(
         chunks,
         media_type=record.mime or _DEFAULT_MIME,

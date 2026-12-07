@@ -6,6 +6,7 @@ from enum import StrEnum
 
 from .concepts import AttachmentUse, CourseMatch, LlmOptions, Source
 from .requests import Against
+from .similar import AttachmentSimilar
 from .stored import QuestionProperties
 
 
@@ -27,6 +28,7 @@ class Answer:
     laboratory: bool = False  # asked against an embeddings experiment: nothing official
     attachments: list[AttachmentUse] = field(default_factory=list)  # what each attachment searched with
     courses: list[CourseMatch] = field(default_factory=list)  # the documents it named: only theirs searched (057)
+    similar: list[AttachmentSimilar] = field(default_factory=list)  # the documents most like each attachment (065)
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class Response:
     attachments: list[AttachmentUse]
     courses: list[CourseMatch]
     stored: QuestionProperties
+    similar: list[AttachmentSimilar] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

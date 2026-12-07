@@ -151,3 +151,48 @@ def test_parsing_failing_has_its_code(client: TestClient, fake: FakeModules, sta
 def test_a_document_without_text_is_422(client: TestClient, fake: FakeModules) -> None:
     fake.preview = {**fake.preview, "sections": []}
     assert client.post("/ask", json={"attachments": [attached("plan.pdf", PDF)]}).status_code == 422
+
+
+def _from(sha: str, id: str, score: float) -> dict[str, object]:
+    return {**hit(id, score), "sha256": sha * 64, "origin": f"{sha}.pdf", "code": sha}
+
+
+def _outline(sha: str, *headings: str) -> dict[str, object]:
+    return {
+        "sha256": sha * 64,
+        "name": sha.upper(),
+        "activity_code": None,
+        "origin": f"{sha}.pdf",
+        "code": sha,
+        "headings": list(headings),
+    }
+
+
+def test_a_document_is_answered_with_the_official_documents_most_like_it(client: TestClient, fake: FakeModules) -> None:
+    # "b" matches one piece best (the template text every PIAA shares), but "a" is close to the whole plan and has
+    # its titles; "d" is the least alike and its chunks aren't cited (feature 065 in the chat)
+    fake.searches = [
+        [_from("b", "b1", 0.95), _from("a", "a1", 0.9), _from("c", "c1", 0.5), _from("d", "d1", 0.45)],
+        [_from("a", "a2", 0.8), _from("b", "b2", 0.3), _from("c", "c2", 0.2), _from("d", "d2", 0.1)],
+    ]
+    fake.outlines = [_outline("a", "Evaluación", "Proyecto"), _outline("b"), _outline("c"), _outline("d")]
+    found = client.post("/ask", json={"attachments": [attached("plan.pdf", PDF)]}).json()
+    [similar] = found["similar"]
+    assert similar["name"] == "plan.pdf"
+    assert [d["code"] for d in similar["documents"]] == ["a", "b", "c"]
+    assert similar["documents"][0]["shared_headings"] == ["evaluacion", "proyecto"]
+    assert {s["code"] for s in found["sources"]} == {"a", "b", "c"}
+    [chat] = sent(fake, "/llm/chat")
+    assert isinstance(chat, dict)
+    prompt = str(chat["messages"][-1]["content"])
+    assert "Documentos oficiales más parecidos a plan.pdf" in prompt and "1. A · PIAA a · a.pdf" in prompt
+    assert "títulos en común: evaluacion, proyecto" in prompt
+
+
+def test_documents_without_an_outline_in_data_are_ranked_by_their_content(
+    client: TestClient, fake: FakeModules
+) -> None:
+    fake.searches = [[_from("b", "b1", 0.9)], [_from("d", "d1", 0.8)]]
+    found = client.post("/ask", json={"attachments": [attached("plan.pdf", PDF)]}).json()
+    assert [d["code"] for d in found["similar"][0]["documents"]] == ["b", "d"]
+    assert {s["code"] for s in found["sources"]} == {"b", "d"}

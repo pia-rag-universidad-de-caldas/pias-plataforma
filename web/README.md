@@ -26,6 +26,10 @@ con su token).
   (png, jpg, webp, tiff, bmp) a `POST /consultas/similar`; los PIAA más parecidos con sus barras de contenido,
   estructura y combinado, los títulos en común y los fragmentos que más se parecen (`src/similar.js`, puro, y
   `src/similar-view.js`). Una imagen que no es de un documento vuelve con 422 y se dice por qué. No guarda nada.
+- **Visor de documentos** (065, `src/viewer.js` puro y `src/viewer-view.js`): en el chat y en `#parecidos`, el adjunto
+  y el documento oficial lado a lado. El adjunto pdf o imagen se ve tal cual; un Word, por `POST /parsing/preview`.
+  El oficial pdf, su archivo de `GET /ingesta/data/content?inline=true`; un Word, su texto de
+  `GET /data/documents/{sha256}/text`, con los fragmentos citados resaltados.
 - **Comparar LLMs** (`#comparar`, 061): de 1 a 4 paneles (agregar, quitar, duplicar; etiqueta editable, «Panel N» por
   defecto), cada uno con su **modelo LLM** (los admitidos y descargados de `GET /llm/models`; se pueden repetir),
   temperatura y `k` opcionales, **dónde busca** («Oficial» o un experimento de chunking) y **con qué embeddings** (para

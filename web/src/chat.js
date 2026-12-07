@@ -4,10 +4,33 @@ import { answerBody, fromAnswer as answerTurn } from "./answer.js";
 import { h, replace } from "./dom.js";
 import { attachmentProblems, toAttachment } from "./files.js";
 import { dateTime } from "./format.js";
+import { filePane, officialPane, openViewer } from "./viewer-view.js";
 
-/** Una pregunta y su respuesta. `turn`: {question, attachments (nombres), answer, sources, found, model, seconds,
- * courses, uses (lo que buscó cada adjunto), created}. */
-function turnView(turn) {
+/** Lo que el visor necesita de un turno (065): sus archivos (solo los de esta sesión: no se guardan) y lo citado de
+ * cada documento oficial. */
+function viewActions(api, turn) {
+  const fileOf = (name) => turn.files?.find((file) => file.name === name) ?? null;
+  const cited = (sha256) => (turn.sources ?? []).filter((s) => s.sha256 === sha256).map((s) => s.id);
+  return {
+    hasFile: (name) => fileOf(name) !== null,
+    preview: (document) => officialPane(api, document, cited(document.sha256)),
+    attached: (name) => filePane(api, fileOf(name)),
+    view: (name, document, beside) =>
+      openViewer(api, [beside ? { file: fileOf(name) } : null, { document, cited: cited(document.sha256) }]),
+    attachment: (name) => (fileOf(name) ? openViewer(api, [{ file: fileOf(name) }]) : null),
+  };
+}
+
+function chip(name, actions) {
+  return actions.hasFile(name)
+    ? h("button", { type: "button", class: "chip", title: "Ver el adjunto", onclick: () => actions.attachment(name) }, `📎 ${name}`)
+    : h("span", { class: "chip" }, `📎 ${name}`);
+}
+
+/** Una pregunta y su respuesta. `turn`: {question, attachments (nombres), files (los File de esta sesión), answer,
+ * sources, found, model, seconds, courses, uses (lo que buscó cada adjunto), similar, created}. */
+function turnView(turn, api) {
+  const actions = viewActions(api, turn);
   return h(
     "article",
     { class: "turn" },
@@ -15,15 +38,15 @@ function turnView(turn) {
       "div",
       { class: "bubble question" },
       turn.question || h("em", {}, "(solo adjuntos)"),
-      turn.attachments?.length ? h("div", { class: "chips" }, turn.attachments.map((n) => h("span", { class: "chip" }, `📎 ${n}`))) : null,
+      turn.attachments?.length ? h("div", { class: "chips" }, turn.attachments.map((n) => chip(n, actions))) : null,
     ),
-    h("div", { class: `bubble answer${turn.found === false ? " not-found" : ""}` }, answerBody(turn)),
+    h("div", { class: `bubble answer${turn.found === false ? " not-found" : ""}` }, answerBody(turn, actions)),
   );
 }
 
 /** Lo que responde POST /consultas/ask → un turno. */
-function fromAnswer(question, names, answer) {
-  return { question, attachments: names, ...answerTurn(answer) };
+function fromAnswer(question, files, answer) {
+  return { question, attachments: files.map((f) => f.name), files, ...answerTurn(answer) };
 }
 
 /** Una pregunta guardada (GET /consultas/chats/{id}) → un turno; sus fuentes vienen en el orden con que se citan. */
@@ -107,7 +130,7 @@ export function createChat(root, api, { onError }) {
       const detail = await api.chat(id);
       current = id;
       replace(title, detail.chat.title || "Chat");
-      replace(messages, detail.questions.map((q) => turnView(fromStored(q))));
+      replace(messages, detail.questions.map((q) => turnView(fromStored(q), api)));
       messages.scrollTop = messages.scrollHeight;
       loadChats();
     } catch (error) {
@@ -131,7 +154,7 @@ export function createChat(root, api, { onError }) {
     const text = question.value.trim();
     if (!text && !pending.length) return;
     send.disabled = true;
-    const names = pending.map((f) => f.name);
+    const sentFiles = [...pending]; // el visor los muestra después (065)
     messages.querySelector(".empty")?.remove();
     const waiting = h("article", { class: "turn" }, h("div", { class: "bubble question" }, text || h("em", {}, "(solo adjuntos)")), h("div", { class: "bubble answer muted" }, "Buscando y respondiendo…"));
     messages.append(waiting);
@@ -139,7 +162,7 @@ export function createChat(root, api, { onError }) {
     try {
       const attachments = await Promise.all(pending.map(toAttachment));
       const answer = await api.ask({ question: text, chat: current, attachments });
-      waiting.replaceWith(turnView(fromAnswer(text, names, answer)));
+      waiting.replaceWith(turnView(fromAnswer(text, sentFiles, answer), api));
       if (!current) replace(title, text.slice(0, 80) || "Chat");
       current = answer.chat;
       question.value = "";

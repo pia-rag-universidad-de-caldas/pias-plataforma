@@ -43,6 +43,22 @@ RETURN j.id AS sha256, j.actividad AS name, j.codigo_actividad AS activity_code,
        } AS headings
 ORDER BY sha256
 """
+_TEXT: LiteralString = """
+MATCH (j:JSON {id: $sha256}) WHERE j.estado_chunking = 'fragmentado'
+OPTIONAL MATCH (j)-[:VIENE_DE]->(r:RAW)
+RETURN j.id AS sha256, j.actividad AS name, j.codigo_actividad AS activity_code, r.origen AS origin, r.codigo AS code,
+       r.tipo AS type,
+       COLLECT {
+         MATCH (j)-[:TIENE_SECCION]->(s:SECCION)
+         RETURN {
+           headings: coalesce(s.encabezados, []),
+           chunks: COLLECT {
+             MATCH (s)-[:TIENE_FRAGMENTO]->(f:FRAGMENTOS)
+             RETURN {id: f.id, text: f.texto, pages: coalesce(f.paginas, [])} ORDER BY f.indice
+           }
+         } ORDER BY s.orden
+       } AS sections
+"""
 _COUNT_OUTLINES: LiteralString = "MATCH (j:JSON) WHERE j.estado_chunking = 'fragmentado' RETURN count(j) AS total"
 _LUCENE = re.compile(r'([+\-&|!(){}\[\]^"~*?:\\/])')
 _WORD = re.compile(r"\w+")
@@ -75,6 +91,13 @@ class DocumentRepository:
         rows = self._graph.read(_COUNT_OUTLINES)
         total = rows[0]["total"] if rows else 0
         return total if isinstance(total, int) else 0
+
+    def text(self, sha256: str) -> GraphRow | None:
+        """{sha256, name, activity_code, origin, code, type, sections: [{headings, chunks: [{id, text, pages}]}]} of
+        one chunked document, its sections and chunks in order (feature 065: to read it in the chat); None if it
+        isn't chunked."""
+        rows = self._graph.read(_TEXT, {"sha256": sha256})
+        return rows[0] if rows else None
 
     def outlines(self, skip: int, limit: int) -> list[GraphRow]:
         """{sha256, name, activity_code, origin, code, headings} of a page of the chunked documents (feature 065)."""

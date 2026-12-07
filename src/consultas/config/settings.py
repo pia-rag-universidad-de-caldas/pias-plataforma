@@ -158,6 +158,8 @@ PIECE_K = 30  # chunks each piece searches (data gives at most MAX_SEARCH)
 MIN_DOCUMENT_CHARACTERS = 200
 CONTENT_WEIGHT = 0.7  # of the combined score; the rest is the structure's
 MAX_MATCHES = 3  # chunks shown per document: those most similar to the file
+SIMILAR_IN_CHAT = 3  # in the chat, the documents most similar to each attached one: the LLM is told them, and
+#                       what is cited comes from them (the template text all PIAA share isn't the answer)
 OUTLINE_PAGE = 500  # documents per page when reading the outlines of the corpus (data's MAX_PER_PAGE)
 SIMILAR_IMAGE_TYPES = {  # a photo or a scan of a page: POST /parsing/preview reads it with OCR
     "png": "image/png",

@@ -64,4 +64,5 @@ def ask(asker: Asking, body: NewQuestion) -> AnswerView:
         answer.laboratory,
         answer.attachments,
         answer.courses,
+        answer.similar,
     )
